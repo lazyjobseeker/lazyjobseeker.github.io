@@ -69,9 +69,9 @@ search                   : true # true, false (default)
 search_full_content      : true # true, false (default)
 search_provider          : "algolia" # lunr (default), algolia, google
 algolia:
-  application_id         : "SWV4QRPIWT" # YOUR_APPLICATION_ID
+  application_id         : "WMGZOACP20" # YOUR_APPLICATION_ID
   index_name             : "lazyjobseeker_blog" # YOUR_INDEX_NAME
-  search_only_api_key    : "0d06afbe4f7ca8e33b1d339abe38ec28" # YOUR_SEARCH_ONLY_API_KEY
+  search_only_api_key    : "e02ff1a7146d81429b94ac81604c44b4" # YOUR_SEARCH_ONLY_API_KEY
   powered_by             : # true (default), false
 google:
   search_engine_id       : # YOUR_SEARCH_ENGINE_ID
