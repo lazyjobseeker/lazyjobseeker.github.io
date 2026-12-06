@@ -2,3 +2,5 @@
 #tagPicker{border:1px solid #d0d5dd;border-radius:8px;padding:12px;margin:12px 0;min-width:0}.tag-list{display:flex;flex-wrap:wrap;gap:6px}.tag-list button{margin:0;overflow-wrap:anywhere;max-width:100%;border-radius:18px}#selectedTags button{background:#dce9f8}#tagHint{font-size:14px;color:#526174;margin:8px 0 0}#createTag{max-width:100%;overflow-wrap:anywhere}
 
 .save-panel{border-top:1px solid #d0d5dd;margin-top:16px;padding-top:12px}#saveState{font-weight:600;margin:0 0 6px}#saveState[data-state=saved]{color:#166534}#saveState[data-state=unsaved]{color:#92400e}#lastCommit{font-size:14px;color:#526174;overflow-wrap:anywhere;margin:0 0 8px}
+
+.search-panel{margin:12px 0;padding:12px}#results{max-height:420px;overflow:auto;display:grid;gap:8px}.search-result{text-align:left;display:block;width:100%;margin:0;background:white;overflow-wrap:anywhere}.search-result span{display:block;margin:4px 0}.result-title{font-weight:600}.result-meta,.result-snippet{font-size:13px;color:#526174}.result-snippet{white-space:pre-wrap;background:#f5f6f8;padding:6px;border-radius:4px}.search-result mark{background:#ffe69a;color:#18202b}

@@ -8,3 +8,6 @@ The editor reads the current _thoughts Markdown files on connect and refresh to 
 
 ## Save status
 The editor compares current filename, titles, bodies and selected tags (order-independent) against the loaded or last successfully committed snapshot, excluding generated timestamps. Unchanged existing documents cannot be committed again. During requests editing controls are disabled. A successful commit displays its SHA and Pacific time; reopening a document shows its file SHA instead. Status is session-only. If a network failure leaves the outcome uncertain, reopen the document before retrying. A failed catalog refresh after a successful commit does not undo the commit.
+
+## Full-text search
+Connect/refresh builds a session-only index from the same parsed files used for tags. Search is literal, case-insensitive, and covers both languages, filename and tags; scopes narrow the search. Results show up to three body snippets with highlighted matches, ranked by field relevance then modification time. Selecting a result fetches the latest file and retains the unsaved-change confirmation. No extra indexing requests or storage. Refresh to see external edits. Raw Markdown is displayed as text.
