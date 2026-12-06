@@ -17,9 +17,7 @@ jobs:
 
     - uses: ruby/setup-ruby@v1
       with:
-        # github-pages 222 pins Liquid 4.0.3, which uses Object#tainted?.
-        # Ruby 3.2 removed that method; temporary compatibility pin.
-        ruby-version: '3.1'
+        ruby-version: '3.3'
         bundler-cache: true
 
     - name: Update Algolia index
