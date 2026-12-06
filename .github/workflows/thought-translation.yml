@@ -1,0 +1,41 @@
+name: Translate Thought
+run-name: Translate Thought ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        required: true
+        type: string
+      source:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      title:
+        required: true
+        type: string
+      body:
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  translate:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Translate and publish response
+        env:
+          GOOGLE_TRANSLATION_API_KEY: ${{ secrets.GOOGLE_TRANSLATION_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          SOURCE_LANG: ${{ inputs.source }}
+          TARGET_LANG: ${{ inputs.target }}
+          SOURCE_TITLE: ${{ inputs.title }}
+          SOURCE_BODY: ${{ inputs.body }}
+        run: python3 admin/translate.py
