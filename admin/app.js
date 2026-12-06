@@ -4,21 +4,39 @@ import {tagKey,catalogOf,uniqueTags,newTag} from './tags.js';
 const BRANCH='master',BASE='https://api.github.com/repos/lazyjobseeker/lazyjobseeker.github.io/contents/_thoughts';
 const $=id=>document.getElementById(id);
 let token=null,epoch=0,started=0,controller=null,files=[],original=null,sha=null,loadedName=null,dirty=false,busy=false;
-let searchIndex=[];
+let searchIndex=[],indexLoading=false;
 let baseline=null,lastCommit=null,committing=false;
 let catalog=new Map(),selected=[],tagsReady=false;
 const max=86400000;
 function status(s){$('status').textContent=s}
-function logout(reason='Logged out. Revoke your token on GitHub now.'){epoch++;baseline=null;lastCommit=null;committing=false;controller?.abort();token=null;controller=null;files=[];searchIndex=[];$('results').replaceChildren();$('searchCount').textContent='';$('search').value='';catalog=new Map();selected=[];tagsReady=false;renderTags();original=null;sha=null;loadedName=null;dirty=false;busy=false;$('auth').reset();$('edit').reset();$('preview').textContent='';$('editor').hidden=true;$('login').hidden=false;status(reason)}
+function logout(reason='Logged out. Revoke your token on GitHub now.'){epoch++;baseline=null;lastCommit=null;committing=false;controller?.abort();token=null;controller=null;files=[];searchIndex=[];indexLoading=false;$('results').replaceChildren();$('searchCount').textContent='';$('search').value='';catalog=new Map();selected=[];tagsReady=false;renderTags();original=null;sha=null;loadedName=null;dirty=false;busy=false;$('auth').reset();$('edit').reset();$('preview').textContent='';$('editor').hidden=true;$('login').hidden=false;status(reason)}
 function check(){if(token&&Date.now()-started>=max){logout('Session expired. Revoke your token on GitHub.');return false}return !!token}
 setInterval(check,1000);document.addEventListener('visibilitychange',check);window.addEventListener('pagehide',()=>logout());window.addEventListener('pageshow',e=>{if(e.persisted)logout()});
 function path(name){if(!/^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/.test(name)||name.includes('..'))throw Error('Invalid filename');return BASE+'/'+encodeURIComponent(name)}
 async function api(url,method='GET',body){if(!check())throw Error('Login required');const e=epoch;const r=await fetch(url,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:'no-store',redirect:'error'});if(e!==epoch||!check())throw Error('Session ended');if(r.status===204)return null;if(!r.ok)throw Error('GitHub HTTP '+r.status+(r.status===409||r.status===422?' — conflict or invalid request; reload before retrying.':''));return r.json()}
 const ref='?ref='+encodeURIComponent(BRANCH);
 function highlight(el,value,q){let pos=0;for(const hit of matches(value,q)){el.append(document.createTextNode(value.slice(pos,hit.start)));const mark=document.createElement('mark');mark.textContent=value.slice(hit.start,hit.end);el.append(mark);pos=hit.end}el.append(document.createTextNode(value.slice(pos)))}
-function list(){const q=$('search').value.trim(),results=searchDocs(searchIndex,q,$('scope').value);$('searchCount').textContent=results.length+' matching documents';$('results').replaceChildren();for(const {d,count,parts} of results){const b=document.createElement('button');b.type='button';b.className='search-result';for(const [value,cls] of [[d.koTitle,'result-title'],[d.enTitle,'result-title'],[d.name+' · '+d.tagsText.replace(/\n/g,', ')+' · '+d.modifiedText+(q?' · '+count+' matches':''),'result-meta']]){const el=document.createElement('span');el.className=cls;highlight(el,value,q);b.append(el)}for(const part of parts){const el=document.createElement('span');el.className='result-snippet';highlight(el,part.label+': '+part.text,q);b.append(el)}b.onclick=()=>openDoc(d.name);$('results').append(b)}}
+function list(){if(indexLoading&&!tagsReady){$('searchCount').textContent='Loading search index…';return}const q=$('search').value.trim(),results=searchDocs(searchIndex,q,$('scope').value);$('searchCount').textContent=results.length+' matching documents';$('results').replaceChildren();for(const {d,count,parts} of results){const b=document.createElement('button');b.type='button';b.className='search-result';for(const [value,cls] of [[d.koTitle,'result-title'],[d.enTitle,'result-title'],[d.name+' · '+d.tagsText.replace(/\n/g,', ')+' · '+d.modifiedText+(q?' · '+count+' matches':''),'result-meta']]){const el=document.createElement('span');el.className=cls;highlight(el,value,q);b.append(el)}for(const part of parts){const el=document.createElement('span');el.className='result-snippet';highlight(el,part.label+': '+part.text,q);b.append(el)}b.onclick=()=>openDoc(d.name);$('results').append(b)}}
 function decode(f){if(f.encoding!=='base64')throw Error('Unsupported encoding');return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)))}
-async function refresh(){tagsReady=false;renderTags();const next=(await api(BASE+ref)).filter(x=>x.type==='file'&&x.name.endsWith('.md'));const groups=[],index=[];for(const file of next){const f=await api(path(file.name)+ref);const p=parse(decode(f));groups.push(p.tagsText.split('\n'));const modifiedText=p.lines.find(x=>x.startsWith('last_modified_at: '))?.slice(18)||'';index.push({...p,name:file.name,modifiedText,modified:Date.parse(modifiedText)||0})}if(!check())throw Error('Session ended');files=next;searchIndex=index;catalog=catalogOf(groups);tagsReady=true;list();renderTags()}
+async function refresh(next=null){
+  const e=epoch;
+  tagsReady=false;renderTags();
+  next=next??(await api(BASE+ref)).filter(x=>x.type==='file'&&x.name.endsWith('.md'));
+  const cached=new Map(searchIndex.map(d=>[d.name,d]));
+  const index=new Array(next.length);
+  let cursor=0;
+  await Promise.all(Array.from({length:Math.min(6,next.length)},async()=>{
+    while(cursor<next.length){
+      const i=cursor++,file=next[i],previous=cached.get(file.name);
+      if(previous?.blobSha===file.sha){index[i]=previous;continue}
+      const f=await api(path(file.name)+ref),p=parse(decode(f));
+      const modifiedText=p.lines.find(x=>x.startsWith('last_modified_at: '))?.slice(18)||'';
+      index[i]={...p,name:file.name,blobSha:f.sha,modifiedText,modified:Date.parse(modifiedText)||0};
+    }
+  }));
+  if(e!==epoch||!check())throw Error('Session ended');
+  files=next;searchIndex=index;catalog=catalogOf(index.map(p=>p.tagsText.split('\n')));tagsReady=true;list();renderTags()
+}
 function tagButton(text,action){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=action;return b}
 function changeTags(next){selected=uniqueTags(next);$('tagSearch').value='';dirty=true;renderTags();preview()}
 function renderTags(){const q=tagKey($('tagSearch').value),keys=new Set(selected.map(tagKey));$('selectedTags').replaceChildren(...selected.map(t=>tagButton(t+' ×',()=>changeTags(selected.filter(x=>tagKey(x)!==tagKey(t))))));const matches=[...catalog.entries()].filter(([k])=>k.includes(q)&&!keys.has(k)).sort((a,b)=>a[1].localeCompare(b[1]));$('existingTags').replaceChildren(...matches.map(([k,t])=>tagButton('+ '+t,()=>changeTags([...selected,t]))));const create=$('createTag');create.hidden=!tagsReady||!q||catalog.has(q)||keys.has(q);create.textContent='Create new tag: '+q;$('tagSearch').disabled=!tagsReady;updateSave();$('tagHint').textContent=tagsReady?(matches.length?'Select an existing tag or explicitly create a new one.':'No matching unselected tags.'):'Tag catalog unavailable or loading. Refresh before saving.'}
@@ -34,8 +52,8 @@ function nextThoughtName(){const stem=pacificDate()+'-thought';const names=new S
 function fill(f,name){$('edit').reset();$('filename').value=name;$('filename').readOnly=!!sha;for(const k of ['koTitle','enTitle','ko','en'])$(k).value=f?.[k]||'';selected=uniqueTags((f?.tagsText||'').split('\n'));lastCommit=null;baseline=snapshot();renderTags();preview()}
 function discard(){return !dirty||window.confirm('Discard unsaved changes?')}
 async function run(fn){if(busy)return;busy=true;updateSave();const e=epoch;try{await fn()}catch(err){if(e===epoch)status(err.message)}finally{if(e===epoch){busy=false;committing=false;updateSave()}}}
-$('auth').addEventListener('submit',e=>{e.preventDefault();if(busy)return;const t=$('token').value.trim();$('token').value='';if(!t.startsWith('github_pat_'))return status('Fine-grained PAT required');token=t;controller=new AbortController();started=Date.now();run(async()=>{try{await refresh();$('login').hidden=true;$('editor').hidden=false;fill(null,nextThoughtName());status('Connected. Write permission is checked only on commit.')}catch(err){logout('Connection failed: '+err.message)}})});
-$('logout').onclick=()=>logout();$('search').oninput=list;$('scope').onchange=list;$('refresh').onclick=()=>run(refresh);
+$('auth').addEventListener('submit',e=>{e.preventDefault();if(busy)return;const t=$('token').value.trim();$('token').value='';if(!t.startsWith('github_pat_'))return status('Fine-grained PAT required');token=t;controller=new AbortController();started=Date.now();run(async()=>{try{const next=(await api(BASE+ref)).filter(x=>x.type==='file'&&x.name.endsWith('.md'));files=next;$('login').hidden=true;$('editor').hidden=false;fill(null,nextThoughtName());status('Connected. Loading search and tags…');indexLoading=true;$('searchCount').textContent='Loading search index…';const loginEpoch=epoch;busy=false;updateSave();void refresh(next).then(()=>{if(loginEpoch===epoch&&!busy)status('Connected. Write permission is checked only on commit.')}).catch(err=>{if(loginEpoch===epoch&&check())status('Connected; search and tag loading failed: '+err.message)}).finally(()=>{if(loginEpoch===epoch){indexLoading=false;if(!tagsReady)$('searchCount').textContent='Search index unavailable. Refresh to retry.';updateSave()}})}catch(err){logout('Connection failed: '+err.message)}})});
+$('logout').onclick=()=>logout();$('search').oninput=list;$('scope').onchange=list;$('refresh').onclick=()=>{if(indexLoading)return;return run(refresh)};
 $('new').onclick=()=>{if(busy||!discard())return;original=null;sha=null;loadedName=null;fill(null,nextThoughtName())};
 function openDoc(name){return run(async()=>{if(!discard()||!name)return;const f=await api(path(name)+ref);if(f.encoding!=='base64')throw Error('Unsupported encoding');const source=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));const p=parse(source);original=p;sha=f.sha;loadedName=name;fill(p,name);status('Loaded '+name)})}
 $('edit').oninput=()=>{dirty=true;preview()};
