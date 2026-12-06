@@ -5,3 +5,6 @@ Existing files with unsupported YAML or language block formats are rejected rath
 
 ## Tags
 The editor reads the current _thoughts Markdown files on connect and refresh to build a tag catalog. Search is case-insensitive; select an existing tag or explicitly confirm a new one. New tags are lowercase, whitespace becomes hyphens, and duplicates are prevented. Existing tag spellings are retained when selected. No existing documents are migrated. If any document cannot be read or parsed, saving is disabled until a successful refresh. Catalog loading uses one request per document; refresh before editing across devices. This is a UI guard, not a repository-wide constraint.
+
+## Save status
+The editor compares current filename, titles, bodies and selected tags (order-independent) against the loaded or last successfully committed snapshot, excluding generated timestamps. Unchanged existing documents cannot be committed again. During requests editing controls are disabled. A successful commit displays its SHA and Pacific time; reopening a document shows its file SHA instead. Status is session-only. If a network failure leaves the outcome uncertain, reopen the document before retrying. A failed catalog refresh after a successful commit does not undo the commit.
