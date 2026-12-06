@@ -1,0 +1,4 @@
+# Thoughts Editor (development only)
+Serve the repository root with a local HTTP server (e.g. python -m http.server 8000) and open http://localhost:8000/admin/. The editor always writes to feature/thoughts-editor; it does not publish to master. Do not switch GitHub Pages publishing settings just to test.
+Use a fine-grained PAT for this repository, Contents read/write only, custom expiration tomorrow. The UI cannot verify token expiry or enforce directory-level permissions on GitHub. Revoke it immediately after use, especially on shared computers. No browser storage, external scripts, or deletion feature. A compromised computer can still steal the token. The source preview is plain text, not rendered Markdown, to avoid injecting untrusted HTML.
+Existing files with unsupported YAML or language block formats are rejected rather than rewritten. No live write test has been performed.
