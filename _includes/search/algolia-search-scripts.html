@@ -4,12 +4,19 @@
 <link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/instantsearch.js@2.3.3/dist/instantsearch-theme-algolia.min.css">
 
 <script>
+// Match the language of the current URL without changing the Algolia index.
+const isEnglishPath = function(path) {
+  return /^\/en(?:\/|$)/.test(path);
+};
+const currentIsEnglish = isEnglishPath(window.location.pathname);
+
 // Instanciating InstantSearch.js with Algolia credentials
 const search = instantsearch({
   appId: '{{ site.algolia.application_id }}',
   apiKey: '{{ site.algolia.search_only_api_key }}',
   indexName: '{{ site.algolia.index_name }}',
   searchParameters: {
+    hitsPerPage: 100,
     restrictSearchableAttributes: [
       'title',
       'content'
@@ -40,15 +47,27 @@ search.addWidget(
     placeholder: '{{ site.data.ui-text[site.locale].search_placeholder_text | default: "Enter your search term..." }}'
   })
 );
-search.addWidget(
-  instantsearch.widgets.hits({
-    container: '.search-hits',
-    templates: {
-      item: hitTemplate,
-      empty: '{{ site.data.ui-text[site.locale].search_algolia_no_results | default: "No results" }}',
+// Filter the returned hits locally; no facet or index settings are required.
+search.addWidget({
+  init: function() {},
+  render: function(options) {
+    const container = document.querySelector('.search-hits');
+    const hits = options.results.hits.filter(function(hit) {
+      if (!hit.url) return false;
+      try {
+        const path = new URL(hit.url, window.location.origin).pathname;
+        return isEnglishPath(path) === currentIsEnglish;
+      } catch (error) {
+        return false;
+      }
+    }).slice(0, 20);
+    if (hits.length) {
+      container.innerHTML = hits.map(hitTemplate).join('');
+    } else {
+      container.textContent = '{{ site.data.ui-text[site.locale].search_algolia_no_results | default: "No results" }}';
     }
-  })
-);
+  }
+});
 
 // Starting the search only when toggle is clicked
 $(document).ready(function () {
