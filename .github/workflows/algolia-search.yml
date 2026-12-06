@@ -20,6 +20,16 @@ jobs:
         ruby-version: '3.3'
         bundler-cache: true
 
+    - name: Refresh Algolia SDK CA bundle
+      run: |
+        set -euo pipefail
+        sdk_path="$(bundle show algoliasearch)"
+        ca_bundle="$sdk_path/resources/ca-bundle.crt"
+        test -f "$ca_bundle"
+        test -s /etc/ssl/certs/ca-certificates.crt
+        cp /etc/ssl/certs/ca-certificates.crt "$ca_bundle"
+        cmp /etc/ssl/certs/ca-certificates.crt "$ca_bundle"
+
     - name: Update Algolia index
       run: bundle exec jekyll algolia push
       env:
