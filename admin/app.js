@@ -13,7 +13,7 @@ function logout(reason='Logged out. Revoke your token on GitHub now.'){epoch++;b
 function check(){if(token&&Date.now()-started>=max){logout('Session expired. Revoke your token on GitHub.');return false}return !!token}
 setInterval(check,1000);document.addEventListener('visibilitychange',check);window.addEventListener('pagehide',()=>logout());window.addEventListener('pageshow',e=>{if(e.persisted)logout()});
 function path(name){if(!/^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/.test(name)||name.includes('..'))throw Error('Invalid filename');return BASE+'/'+encodeURIComponent(name)}
-async function api(url,method='GET',body){if(!check())throw Error('Login required');const e=epoch;const r=await fetch(url,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:'no-store',redirect:'error'});if(e!==epoch||!check())throw Error('Session ended');if(!r.ok)throw Error('GitHub HTTP '+r.status+(r.status===409||r.status===422?' — conflict or invalid request; reload before retrying.':''));return r.json()}
+async function api(url,method='GET',body){if(!check())throw Error('Login required');const e=epoch;const r=await fetch(url,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:'no-store',redirect:'error'});if(e!==epoch||!check())throw Error('Session ended');if(r.status===204)return null;if(!r.ok)throw Error('GitHub HTTP '+r.status+(r.status===409||r.status===422?' — conflict or invalid request; reload before retrying.':''));return r.json()}
 const ref='?ref='+encodeURIComponent(BRANCH);
 function highlight(el,value,q){let pos=0;for(const hit of matches(value,q)){el.append(document.createTextNode(value.slice(pos,hit.start)));const mark=document.createElement('mark');mark.textContent=value.slice(hit.start,hit.end);el.append(mark);pos=hit.end}el.append(document.createTextNode(value.slice(pos)))}
 function list(){const q=$('search').value.trim(),results=searchDocs(searchIndex,q,$('scope').value);$('searchCount').textContent=results.length+' matching documents';$('results').replaceChildren();for(const {d,count,parts} of results){const b=document.createElement('button');b.type='button';b.className='search-result';for(const [value,cls] of [[d.koTitle,'result-title'],[d.enTitle,'result-title'],[d.name+' · '+d.tagsText.replace(/\n/g,', ')+' · '+d.modifiedText+(q?' · '+count+' matches':''),'result-meta']]){const el=document.createElement('span');el.className=cls;highlight(el,value,q);b.append(el)}for(const part of parts){const el=document.createElement('span');el.className='result-snippet';highlight(el,part.label+': '+part.text,q);b.append(el)}b.onclick=()=>openDoc(d.name);$('results').append(b)}}
@@ -40,3 +40,30 @@ $('new').onclick=()=>{if(busy||!discard())return;original=null;sha=null;loadedNa
 function openDoc(name){return run(async()=>{if(!discard()||!name)return;const f=await api(path(name)+ref);if(f.encoding!=='base64')throw Error('Unsupported encoding');const source=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));const p=parse(source);original=p;sha=f.sha;loadedName=name;fill(p,name);status('Loaded '+name)})}
 $('edit').oninput=()=>{dirty=true;preview()};
 $('edit').onsubmit=e=>{e.preventDefault();run(async()=>{if(!tagsReady)throw Error('Refresh tag catalog before saving');if(sha&&snapshot()===baseline)return;const name=$('filename').value;const url=path(name);if(sha&&name!==loadedName)throw Error('Cannot rename existing file');const content=serialize(original,fields());if(!window.confirm('Commit '+name+' to '+BRANCH+'?'))return;const submitted=snapshot();committing=true;updateSave();const bytes=new TextEncoder().encode(content);let binary='';for(const b of bytes)binary+=String.fromCharCode(b);const result=await api(url,'PUT',{message:(sha?'Update':'Add')+' thought: '+name,content:btoa(binary),branch:BRANCH,...(sha?{sha}:{})});sha=result.content.sha;loadedName=name;original=parse(content);$('filename').readOnly=true;baseline=submitted;lastCommit={sha:result.commit.sha,time:new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'long'}).format(new Date(result.commit.committer?.date||Date.now()))};committing=false;updateSave();status('Committed '+result.commit.sha+' to '+BRANCH);try{await refresh()}catch(err){if(check())status('Commit succeeded; tag refresh failed: '+err.message)}})};
+
+const repoApi='https://api.github.com/repos/lazyjobseeker/lazyjobseeker.github.io';
+async function translate(source,target){
+  const title=$(source+'Title').value,body=$(source).value;
+  if(!title.trim()||!body.trim())throw Error('Enter the source title and body first.');
+  if(Array.from(title+body).length>20000)throw Error('Translation limit: 20,000 characters.');
+  if(!window.confirm('Send this public draft to Google via GitHub Actions?'+($(target+'Title').value||$(target).value?' Existing target text will be replaced on success.':'')))return;
+  const id=crypto.randomUUID(),e=epoch;
+  status('Starting translation…');
+  await api(repoApi+'/actions/workflows/thought-translation.yml/dispatches','POST',{ref:BRANCH,inputs:{request_id:id,source,target,title,body}});
+  const url=repoApi+'/contents/results/'+id+'.json?ref=thought-translation-results';
+  for(let i=0;i<90;i++){
+    await new Promise(resolve=>setTimeout(resolve,2000));
+    if(e!==epoch||!check())return;
+    let f;
+    try{f=await api(url)}catch(err){if(err.message.startsWith('GitHub HTTP 404')){status('Waiting for translation… '+(2*(i+1))+'s');continue}throw err}
+    const result=JSON.parse(decode(f));
+    if(result.request_id!==id||result.source!==source||result.target!==target)throw Error('Unexpected translation response');
+    if(result.error)throw Error(result.error);
+    if(typeof result.title!=='string'||typeof result.body!=='string')throw Error('Invalid translation response');
+    $(target+'Title').value=result.title;$(target).value=result.body;preview();
+    status('Translation ready. Review Markdown and wording before committing.');return;
+  }
+  throw Error('Translation timed out. Check the Actions tab; the workflow may still finish.');
+}
+$('translateKoEn').onclick=()=>run(()=>translate('ko','en'));
+$('translateEnKo').onclick=()=>run(()=>translate('en','ko'));
