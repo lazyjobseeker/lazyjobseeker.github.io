@@ -1,3 +1,12 @@
+// Pacific local time, independent of the browser's configured timezone.
+export function pacificTimestamp(now=new Date()){
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZoneName:'longOffset'}).formatToParts(now);
+ const p=Object.fromEntries(parts.map(({type,value})=>[type,value]));
+ const offset=p.timeZoneName.replace(/^GMT/,'');
+ if(!/^[+-]\d{2}:\d{2}$/.test(offset))throw Error('Unsupported timezone offset');
+ return p.year+'-'+p.month+'-'+p.day+' '+p.hour+':'+p.minute+':'+p.second+' '+offset;
+}
+export function pacificDate(now=new Date()){return pacificTimestamp(now).slice(0,10)}
 // Strict parser for the existing Thoughts format. Unsupported files fail closed.
 export function parse(source){
  const m=source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
@@ -22,7 +31,7 @@ export function serialize(original,fields,now=new Date()){
  for(const k of ['koTitle','enTitle','ko','en'])if(!fields[k].trim())throw Error('Both languages require title and body');
  for(const k of ['ko','en'])if(/<!--\s*\/?lang:/i.test(fields[k]))throw Error('Reserved language marker in body');
  const tags=fields.tagsText.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- const stamp=now.toISOString().replace('T',' ').replace(/\.\d{3}Z$/,' +00:00');
+ const stamp=pacificTimestamp(now);
  const tagLines=tags.length?['tags:',...tags.map(x=>'  - '+JSON.stringify(x))]:['tags: []'];
  // Empty tags are represented as an empty block for compatibility with the parser.
  if(!tags.length)tagLines.splice(0,1,'tags:');

@@ -1,5 +1,5 @@
-import {parse,serialize} from './parser.js';
-const BRANCH='feature/thoughts-editor',BASE='https://api.github.com/repos/lazyjobseeker/lazyjobseeker.github.io/contents/_thoughts';
+import {parse,serialize,pacificDate} from './parser.js';
+const BRANCH='master',BASE='https://api.github.com/repos/lazyjobseeker/lazyjobseeker.github.io/contents/_thoughts';
 const $=id=>document.getElementById(id);
 let token=null,epoch=0,last=0,started=0,controller=null,files=[],original=null,sha=null,loadedName=null,dirty=false,busy=false;
 const idle=600000,max=86400000;
@@ -18,9 +18,9 @@ function preview(){try{$('preview').textContent=serialize(original,fields())}cat
 function fill(f,name){$('edit').reset();$('filename').value=name;$('filename').readOnly=!!sha;for(const k of ['koTitle','enTitle','ko','en'])$(k).value=f?.[k]||'';$('tags').value=f?.tagsText||'';dirty=false;preview()}
 function discard(){return !dirty||window.confirm('Discard unsaved changes?')}
 async function run(fn){if(busy)return;busy=true;const e=epoch;try{await fn()}catch(err){if(e===epoch)status(err.message)}finally{if(e===epoch)busy=false}}
-$('auth').addEventListener('submit',e=>{e.preventDefault();if(busy)return;const t=$('token').value.trim();$('token').value='';if(!t.startsWith('github_pat_'))return status('Fine-grained PAT required');token=t;controller=new AbortController();last=started=Date.now();run(async()=>{try{await refresh();$('login').hidden=true;$('editor').hidden=false;fill(null,new Date().toISOString().slice(0,10)+'-thought.md');status('Connected. Write permission is checked only on commit.')}catch(err){logout('Connection failed: '+err.message)}})});
+$('auth').addEventListener('submit',e=>{e.preventDefault();if(busy)return;const t=$('token').value.trim();$('token').value='';if(!t.startsWith('github_pat_'))return status('Fine-grained PAT required');token=t;controller=new AbortController();last=started=Date.now();run(async()=>{try{await refresh();$('login').hidden=true;$('editor').hidden=false;fill(null,pacificDate()+'-thought.md');status('Connected. Write permission is checked only on commit.')}catch(err){logout('Connection failed: '+err.message)}})});
 $('logout').onclick=()=>logout();$('search').oninput=list;$('refresh').onclick=()=>run(refresh);
-$('new').onclick=()=>{if(busy||!discard())return;original=null;sha=null;loadedName=null;fill(null,new Date().toISOString().slice(0,10)+'-thought.md')};
+$('new').onclick=()=>{if(busy||!discard())return;original=null;sha=null;loadedName=null;fill(null,pacificDate()+'-thought.md')};
 $('open').onclick=()=>run(async()=>{if(!discard()||!$('docs').value)return;const name=$('docs').value;const f=await api(path(name)+ref);if(f.encoding!=='base64')throw Error('Unsupported encoding');const source=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));const p=parse(source);original=p;sha=f.sha;loadedName=name;fill(p,name);status('Loaded '+name)});
 $('edit').oninput=()=>{dirty=true;preview()};
 $('edit').onsubmit=e=>{e.preventDefault();run(async()=>{const name=$('filename').value;const url=path(name);if(sha&&name!==loadedName)throw Error('Cannot rename existing file');const content=serialize(original,fields());if(!window.confirm('Commit '+name+' to '+BRANCH+'?'))return;const bytes=new TextEncoder().encode(content);let binary='';for(const b of bytes)binary+=String.fromCharCode(b);const result=await api(url,'PUT',{message:(sha?'Update':'Add')+' thought: '+name,content:btoa(binary),branch:BRANCH,...(sha?{sha}:{})});sha=result.content.sha;loadedName=name;original=parse(content);$('filename').readOnly=true;dirty=false;status('Committed '+result.commit.sha+' to '+BRANCH);await refresh()})};
