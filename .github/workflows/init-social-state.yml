@@ -1,0 +1,28 @@
+name: Initialize social state
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/init-social-state.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: social-publishing
+  cancel-in-progress: false
+jobs:
+  initialize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Create orphan branch if absent
+        run: |
+          set -eu
+          branch=refs/heads/social-publishing-state
+          existing=$(git ls-remote --heads origin "$branch")
+          if [ -n "$existing" ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(printf '{}\n' | git hash-object -w --stdin)
+          tree=$(printf '100644 blob %s\tstate.json\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" -m 'Initialize social publication state')
+          git push origin "$commit:$branch"
