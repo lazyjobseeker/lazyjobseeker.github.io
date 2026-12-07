@@ -25,7 +25,7 @@ export function parse(source){
  const created=lines.find(x=>/^created_at: /.test(x));
  const modified=lines.find(x=>/^last_modified_at: /.test(x));
  if(!created||!modified)throw Error('Missing timestamps');
- return {lines,title,tags,end,koTitle:scalar(kt[1]),enTitle:scalar(et[1]),tagsText:values.join('\n'),ko:body[1],en:body[2]};
+ return {threads_source_id:lines.find(x=>/^threads_source_id: "[0-9]+"$/.test(x))?.match(/"([0-9]+)"/)?.[1],threads_source_language:lines.find(x=>/^threads_source_language: (ko|en)$/.test(x))?.split(': ')[1],lines,title,tags,end,koTitle:scalar(kt[1]),enTitle:scalar(et[1]),tagsText:values.join('\n'),ko:body[1],en:body[2]};
 }
 export function serialize(original,fields,now=new Date()){
  for(const k of ['koTitle','enTitle','ko','en'])if(!fields[k].trim())throw Error('Both languages require title and body');
