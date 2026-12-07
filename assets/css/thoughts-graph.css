@@ -56,3 +56,8 @@
 #thoughts-graph-ui details[open] .tg-card-preview{display:none}
 #thoughts-graph-ui details[open] .tg-card-hint::before{content:'⌄ '}
 #thoughts-graph-ui .tg-card-summary:focus-visible{outline:2px solid #7895b2;outline-offset:4px}
+
+#thoughts-graph-ui .tg-card-summary .tg-card-title{margin:0 0 .2rem}
+#thoughts-graph-ui .tg-card-tags{margin:.35rem 0 0}
+#thoughts-graph-ui .tg-card-body{cursor:pointer}
+#thoughts-graph-ui .tg-card-body a,#thoughts-graph-ui .tg-card-body pre,#thoughts-graph-ui .tg-card-body code{cursor:auto}
