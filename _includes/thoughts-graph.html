@@ -7,7 +7,9 @@
       <div class="tg-stage"><div class="tg-canvas" aria-label="Thoughts network"></div><div class="tg-controls"><button type="button" data-action="in" aria-label="Zoom in">+</button><button type="button" data-action="out" aria-label="Zoom out">−</button><button type="button" data-action="reset" aria-label="Reset view">⌂</button></div></div>
       <div class="tg-footer"><span class="tg-legend"><i></i> Thought <i></i> Tag</span><span class="tg-status" role="status"></span></div>
     </div>
-    <div class="tg-details"></div>
+    <div class="tg-card-heading"><strong>{% if page.lang == 'ko' %}현재 시야의 생각들{% else %}Visible Thoughts{% endif %}</strong><span class="tg-card-count" role="status"></span></div>
+    <div class="tg-details" aria-live="off"></div>
+    <button type="button" class="tg-more" hidden>{% if page.lang == 'ko' %}더 보기{% else %}Load more{% endif %}</button>
   </section>
 </div>
 <script defer src="{{ '/assets/js/thoughts-graph.js' | relative_url }}"></script>

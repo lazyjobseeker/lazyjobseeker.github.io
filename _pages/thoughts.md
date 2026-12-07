@@ -22,6 +22,8 @@ nopaginator: true
 
 {% for item in items %}
 
+<div class="tg-source" markdown="1" data-date="{{ item.last_modified_at | date: '%Y-%m-%d' }}">
+
 <span id="thought-{{ item.path | split: '/' | last | remove: '.md' | escape }}"></span>
 
 #### {{ item.title.ko }}
@@ -32,10 +34,14 @@ nopaginator: true
   | split: '<!-- /lang:ko -->'
   | first -%}
 
+<div class="tg-source-body" markdown="0">
 {{ ko | markdownify }}
+</div>
 
 Tags: {% for tag in item.tags -%}<code>{{ tag }}</code>{%- endfor %}
 <br>
+
+</div>
 
 {% endfor %}
 

@@ -36,3 +36,20 @@
 #thoughts-graph-ui .tg-canvas{z-index:0}
 #thoughts-graph-ui .tg-controls{z-index:10;pointer-events:auto}
 #thoughts-graph-ui .tg-controls button{pointer-events:auto;touch-action:manipulation}
+
+#thoughts-graph-ui .tg-card-heading{display:flex;justify-content:space-between;align-items:center;margin:1.2rem 0 .6rem;font-size:.9em;gap:.5rem}
+#thoughts-graph-ui .tg-card-count{font-size:.8em;color:#64748b}
+#thoughts-graph-ui .tg-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:.7rem;align-items:start}
+#thoughts-graph-ui .tg-card{min-width:0;border:1px solid #d6dbe0;border-radius:6px;padding:.85rem;background:transparent}
+#thoughts-graph-ui .tg-card-selected{border-color:#7895b2;box-shadow:inset 0 0 0 1px #7895b2}
+#thoughts-graph-ui .tg-card-date{font-size:.75em;color:#64748b}
+#thoughts-graph-ui .tg-card .tg-card-title{border:0;padding:0;margin:.25rem 0;font-weight:600;font-size:1em;line-height:1.4;text-align:left}
+#thoughts-graph-ui .tg-card-preview{font-size:.85em;margin:.4rem 0;line-height:1.6}
+#thoughts-graph-ui .tg-card-tags{display:flex;flex-wrap:wrap;gap:.3rem;margin:.5rem 0}
+#thoughts-graph-ui .tg-card-tags code{font-size:.75em}
+#thoughts-graph-ui .tg-card summary{cursor:pointer;font-size:.85em;color:#526c82}
+#thoughts-graph-ui .tg-card-body{margin-top:.6rem;overflow-wrap:anywhere;min-width:0}
+#thoughts-graph-ui .tg-card-body img{max-width:100%;height:auto}
+#thoughts-graph-ui .tg-card-body pre,#thoughts-graph-ui .tg-card-body table{max-width:100%;overflow-x:auto}
+#thoughts-graph-ui .tg-more{display:block;margin:1rem auto}
+#thoughts-graph-ui .tg-card-empty{grid-column:1/-1;color:#64748b}
