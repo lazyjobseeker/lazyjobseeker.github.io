@@ -61,3 +61,7 @@
 #thoughts-graph-ui .tg-card-tags{margin:.35rem 0 0}
 #thoughts-graph-ui .tg-card-body{cursor:pointer}
 #thoughts-graph-ui .tg-card-body a,#thoughts-graph-ui .tg-card-body pre,#thoughts-graph-ui .tg-card-body code{cursor:auto}
+
+#thoughts-graph-ui .tg-tools{display:flex;align-items:center;gap:.4rem;padding-right:.35rem}
+#thoughts-graph-ui .tg-tools input{flex:1 1 0;min-width:0;width:0}
+#thoughts-graph-ui .tg-tools [data-action="fullscreen"]{flex:0 0 auto;margin:0 0 0 auto}
