@@ -7,6 +7,8 @@ sitemap: false
   {%- assign ko = thought.content | split: '<!-- lang:ko -->' | last | split: '<!-- /lang:ko -->' | first | strip -%}
   {%- assign en = thought.content | split: '<!-- lang:en -->' | last | split: '<!-- /lang:en -->' | first | strip -%}
   {
+    "threads_source_id": {{ thought.threads_source_id | jsonify }},
+    "threads_source_language": {{ thought.threads_source_language | jsonify }},
     "name": {{ thought.path | split: '/' | last | jsonify }},
     "koTitle": {{ thought.title.ko | jsonify }},
     "enTitle": {{ thought.title.en | jsonify }},
