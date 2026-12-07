@@ -30,3 +30,9 @@
 #thoughts-graph-ui .tg-frame.tg-expanded{position:fixed;inset:0;z-index:2147483647;height:100dvh}
 #thoughts-graph-ui .tg-frame:fullscreen .tg-stage,#thoughts-graph-ui .tg-frame.tg-expanded .tg-stage{flex:1}
 #thoughts-graph-ui .tg-frame:fullscreen .tg-canvas,#thoughts-graph-ui .tg-frame.tg-expanded .tg-canvas{height:100%}
+
+/* Keep controls above Cytoscape's internally layered canvases. */
+#thoughts-graph-ui .tg-stage{isolation:isolate}
+#thoughts-graph-ui .tg-canvas{z-index:0}
+#thoughts-graph-ui .tg-controls{z-index:10;pointer-events:auto}
+#thoughts-graph-ui .tg-controls button{pointer-events:auto;touch-action:manipulation}
