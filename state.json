@@ -1,14 +1,1 @@
-{
-  "2026-12-06-thought-4.md": {
-    "threads": {
-      "ko": {
-        "status": "failed",
-        "published": false,
-        "request_id": "9a23ba95-334e-4422-9a7d-a85b74b2e2c1",
-        "source_sha": "034dd8e3aa5e66a090ad5b552af2aebdd3051f0e",
-        "updated_at": "2026-12-07T05:30:25.977309+00:00",
-        "error": "publish_http_400"
-      }
-    }
-  }
-}
+{}
