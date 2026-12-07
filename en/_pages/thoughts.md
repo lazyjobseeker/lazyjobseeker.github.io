@@ -16,13 +16,13 @@ nopaginator: true
 
 {% include thoughts-graph.html %}
 
-<div id="thoughts-list" markdown="1">
+<div id="thoughts-list" markdown="0">
 
 {% assign items = site.thoughts | sort: "last_modified_at" | reverse %}
 
 {% for item in items %}
 
-<div class="tg-source" markdown="1" data-date="{{ item.last_modified_at | date: '%Y-%m-%d' }}">
+<div class="tg-source" data-date="{{ item.last_modified_at | date: '%Y-%m-%d' }}">
 
 <span id="thought-{{ item.path | split: '/' | last | remove: '.md' | escape }}"></span>
 
@@ -34,7 +34,7 @@ nopaginator: true
   | split: '<!-- /lang:en -->'
   | first -%}
 
-<div class="tg-source-body" markdown="0">
+<div class="tg-source-body">
 {{ en | markdownify }}
 </div>
 
