@@ -12,3 +12,5 @@
 .social-icon[data-state=publishing]{background:#fef3c7;color:#92400e;opacity:1}.social-icon[data-state=failed]{background:#fee2e2;color:#b91c1c}.social-icon[data-state=uncertain]{background:#ffedd5;color:#c2410c;opacity:1}
 
 .social-tags .social-char-count{font-size:11px;color:#64748b;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.editor-body-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.editor-char-count{font-size:11px;color:#64748b;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:normal}
