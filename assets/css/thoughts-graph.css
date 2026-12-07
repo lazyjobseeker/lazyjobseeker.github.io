@@ -7,3 +7,26 @@
 #thoughts-graph-ui .tg-details{font-size:.85em;overflow-wrap:anywhere}
 #thoughts-graph-ui .tg-details button{display:block;text-align:left;margin:.3em 0}
 #thoughts-graph-ui .tg-status{font-size:.75em;margin:.4em 0}
+
+#thoughts-graph-ui .tg-frame{border:1px solid #d6dbe0;border-radius:6px;overflow:hidden;background:#fff;color:#334155}
+#thoughts-graph-ui .tg-tools{margin:0;padding:.5rem .65rem;border-bottom:1px solid #e5e7eb}
+#thoughts-graph-ui .tg-tools input{border:0;background:transparent;box-shadow:none;color:#334155;padding:.3rem}
+#thoughts-graph-ui .tg-stage{position:relative;min-height:0}
+#thoughts-graph-ui .tg-canvas{border:0;border-radius:0;background:#fff}
+#thoughts-graph-ui .tg-controls{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;border:1px solid #d6dbe0;border-radius:5px;background:#fff;overflow:hidden}
+#thoughts-graph-ui .tg-controls button{border:0;border-radius:0;width:36px;height:36px;padding:0;font-size:17px;line-height:1}
+#thoughts-graph-ui .tg-controls button+button{border-top:1px solid #e5e7eb}
+#thoughts-graph-ui .tg-footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.4rem;padding:.5rem .65rem;border-top:1px solid #e5e7eb;font-size:.7em}
+#thoughts-graph-ui .tg-status{margin:0;font-size:inherit}
+#thoughts-graph-ui .tg-legend{display:flex;align-items:center;gap:6px}
+#thoughts-graph-ui .tg-legend i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#94a3b8}
+#thoughts-graph-ui .tg-legend i:nth-of-type(2){width:12px;height:12px;background:#364b60;margin-left:8px}
+#thoughts-graph-ui .tg-tabs{gap:0}
+#thoughts-graph-ui .tg-tabs button{border-radius:0;border-color:#d6dbe0}
+#thoughts-graph-ui .tg-tabs button:first-child{border-radius:5px 0 0 5px}
+#thoughts-graph-ui .tg-tabs button:last-child{border-radius:0 5px 5px 0;border-left:0}
+#thoughts-graph-ui .tg-tabs button[aria-pressed=true]{background:#364b60}
+#thoughts-graph-ui .tg-frame:fullscreen,#thoughts-graph-ui .tg-frame.tg-expanded{display:flex;flex-direction:column;border:0;border-radius:0;width:100%;height:100%;background:#fff}
+#thoughts-graph-ui .tg-frame.tg-expanded{position:fixed;inset:0;z-index:2147483647;height:100dvh}
+#thoughts-graph-ui .tg-frame:fullscreen .tg-stage,#thoughts-graph-ui .tg-frame.tg-expanded .tg-stage{flex:1}
+#thoughts-graph-ui .tg-frame:fullscreen .tg-canvas,#thoughts-graph-ui .tg-frame.tg-expanded .tg-canvas{height:100%}
