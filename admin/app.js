@@ -4,38 +4,40 @@ import {tagKey,catalogOf,uniqueTags,newTag} from './tags.js';
 const BRANCH='master',BASE='https://api.github.com/repos/lazyjobseeker/lazyjobseeker.github.io/contents/_thoughts';
 const $=id=>document.getElementById(id);
 let token=null,epoch=0,started=0,controller=null,files=[],original=null,sha=null,loadedName=null,dirty=false,busy=false;
-let searchIndex=[],indexLoading=false;
+let searchIndex=[],sessionUpdates=new Map();
 let baseline=null,lastCommit=null,committing=false;
 let catalog=new Map(),selected=[],tagsReady=false;
 const max=86400000;
 function status(s){$('status').textContent=s}
-function logout(reason='Logged out. Revoke your token on GitHub now.'){epoch++;baseline=null;lastCommit=null;committing=false;controller?.abort();token=null;controller=null;files=[];searchIndex=[];indexLoading=false;$('results').replaceChildren();$('searchCount').textContent='';$('search').value='';catalog=new Map();selected=[];tagsReady=false;renderTags();original=null;sha=null;loadedName=null;dirty=false;busy=false;$('auth').reset();$('edit').reset();$('preview').textContent='';$('editor').hidden=true;$('login').hidden=false;status(reason)}
+function logout(reason='Logged out. Revoke your token on GitHub now.'){epoch++;baseline=null;lastCommit=null;committing=false;controller?.abort();token=null;controller=null;files=[];searchIndex=[];sessionUpdates.clear();$('results').replaceChildren();$('searchCount').textContent='';$('search').value='';catalog=new Map();selected=[];tagsReady=false;renderTags();original=null;sha=null;loadedName=null;dirty=false;busy=false;$('auth').reset();$('edit').reset();$('preview').textContent='';$('editor').hidden=true;$('login').hidden=false;status(reason)}
 function check(){if(token&&Date.now()-started>=max){logout('Session expired. Revoke your token on GitHub.');return false}return !!token}
 setInterval(check,1000);document.addEventListener('visibilitychange',check);window.addEventListener('pagehide',()=>logout());window.addEventListener('pageshow',e=>{if(e.persisted)logout()});
 function path(name){if(!/^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/.test(name)||name.includes('..'))throw Error('Invalid filename');return BASE+'/'+encodeURIComponent(name)}
 async function api(url,method='GET',body){if(!check())throw Error('Login required');const e=epoch;const r=await fetch(url,{method,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:controller.signal,cache:'no-store',redirect:'error'});if(e!==epoch||!check())throw Error('Session ended');if(r.status===204)return null;if(!r.ok)throw Error('GitHub HTTP '+r.status+(r.status===409||r.status===422?' — conflict or invalid request; reload before retrying.':''));return r.json()}
 const ref='?ref='+encodeURIComponent(BRANCH);
 function highlight(el,value,q){let pos=0;for(const hit of matches(value,q)){el.append(document.createTextNode(value.slice(pos,hit.start)));const mark=document.createElement('mark');mark.textContent=value.slice(hit.start,hit.end);el.append(mark);pos=hit.end}el.append(document.createTextNode(value.slice(pos)))}
-function list(){if(indexLoading&&!tagsReady){$('searchCount').textContent='Loading search index…';return}const q=$('search').value.trim(),results=searchDocs(searchIndex,q,$('scope').value);$('searchCount').textContent=results.length+' matching documents';$('results').replaceChildren();for(const {d,count,parts} of results){const b=document.createElement('button');b.type='button';b.className='search-result';for(const [value,cls] of [[d.koTitle,'result-title'],[d.enTitle,'result-title'],[d.name+' · '+d.tagsText.replace(/\n/g,', ')+' · '+d.modifiedText+(q?' · '+count+' matches':''),'result-meta']]){const el=document.createElement('span');el.className=cls;highlight(el,value,q);b.append(el)}for(const part of parts){const el=document.createElement('span');el.className='result-snippet';highlight(el,part.label+': '+part.text,q);b.append(el)}b.onclick=()=>openDoc(d.name);$('results').append(b)}}
+function list(){const q=$('search').value.trim(),results=searchDocs(searchIndex,q,$('scope').value);$('searchCount').textContent=results.length+' matching documents';$('results').replaceChildren();for(const {d,count,parts} of results){const b=document.createElement('button');b.type='button';b.className='search-result';for(const [value,cls] of [[d.koTitle,'result-title'],[d.enTitle,'result-title'],[d.name+' · '+d.tagsText.replace(/\n/g,', ')+' · '+d.modifiedText+(q?' · '+count+' matches':''),'result-meta']]){const el=document.createElement('span');el.className=cls;highlight(el,value,q);b.append(el)}for(const part of parts){const el=document.createElement('span');el.className='result-snippet';highlight(el,part.label+': '+part.text,q);b.append(el)}b.onclick=()=>openDoc(d.name);$('results').append(b)}}
 function decode(f){if(f.encoding!=='base64')throw Error('Unsupported encoding');return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)))}
+function applyIndex(index){
+  searchIndex=index;catalog=catalogOf(index.map(p=>p.tagsText.split('\n')));tagsReady=true;list();renderTags()
+}
 async function refresh(next=null){
   const e=epoch;
-  tagsReady=false;renderTags();
-  next=next??(await api(BASE+ref)).filter(x=>x.type==='file'&&x.name.endsWith('.md'));
-  const cached=new Map(searchIndex.map(d=>[d.name,d]));
-  const index=new Array(next.length);
-  let cursor=0;
-  await Promise.all(Array.from({length:Math.min(6,next.length)},async()=>{
-    while(cursor<next.length){
-      const i=cursor++,file=next[i],previous=cached.get(file.name);
-      if(previous?.blobSha===file.sha){index[i]=previous;continue}
-      const f=await api(path(file.name)+ref),p=parse(decode(f));
-      const modifiedText=p.lines.find(x=>x.startsWith('last_modified_at: '))?.slice(18)||'';
-      index[i]={...p,name:file.name,blobSha:f.sha,modifiedText,modified:Date.parse(modifiedText)||0};
-    }
-  }));
+  const [listing,response]=await Promise.all([next??api(BASE+ref),fetch(new URL('./search-index.json',import.meta.url),{cache:'no-store',signal:controller.signal})]);
+  if(!response.ok)throw Error('Search index HTTP '+response.status);
+  const rows=await response.json();
+  if(!Array.isArray(rows))throw Error('Invalid search index');
+  const index=new Map();
+  for(const d of rows){
+    if(!['name','koTitle','enTitle','ko','en','modifiedText'].every(k=>typeof d[k]==='string')||!(d.tags==null||Array.isArray(d.tags)))throw Error('Invalid search index record');
+    index.set(d.name,{...d,tagsText:(d.tags||[]).join('\n'),modified:Date.parse(d.modifiedText)||0});
+  }
   if(e!==epoch||!check())throw Error('Session ended');
-  files=next;searchIndex=index;catalog=catalogOf(index.map(p=>p.tagsText.split('\n')));tagsReady=true;list();renderTags()
+  files=listing.filter(x=>x.type==='file'&&x.name.endsWith('.md'));
+  for(const [name,d] of sessionUpdates){if(files.some(f=>f.name===name&&f.sha===d.blobSha))index.set(name,d);else sessionUpdates.delete(name)}
+  applyIndex(files.map(f=>index.get(f.name)).filter(Boolean));
+  const missing=files.filter(f=>!index.has(f.name)).length;
+  if(missing)status('Search index is awaiting deployment for '+missing+' document(s). Refresh after deployment.');
 }
 function tagButton(text,action){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=action;return b}
 function changeTags(next){selected=uniqueTags(next);$('tagSearch').value='';dirty=true;renderTags();preview()}
@@ -52,12 +54,14 @@ function nextThoughtName(){const stem=pacificDate()+'-thought';const names=new S
 function fill(f,name){$('edit').reset();$('filename').value=name;$('filename').readOnly=!!sha;for(const k of ['koTitle','enTitle','ko','en'])$(k).value=f?.[k]||'';selected=uniqueTags((f?.tagsText||'').split('\n'));lastCommit=null;baseline=snapshot();renderTags();preview()}
 function discard(){return !dirty||window.confirm('Discard unsaved changes?')}
 async function run(fn){if(busy)return;busy=true;updateSave();const e=epoch;try{await fn()}catch(err){if(e===epoch)status(err.message)}finally{if(e===epoch){busy=false;committing=false;updateSave()}}}
-$('auth').addEventListener('submit',e=>{e.preventDefault();if(busy)return;const t=$('token').value.trim();$('token').value='';if(!t.startsWith('github_pat_'))return status('Fine-grained PAT required');token=t;controller=new AbortController();started=Date.now();run(async()=>{try{const next=(await api(BASE+ref)).filter(x=>x.type==='file'&&x.name.endsWith('.md'));files=next;$('login').hidden=true;$('editor').hidden=false;fill(null,nextThoughtName());status('Connected. Loading search and tags…');indexLoading=true;$('searchCount').textContent='Loading search index…';const loginEpoch=epoch;busy=false;updateSave();void refresh(next).then(()=>{if(loginEpoch===epoch&&!busy)status('Connected. Write permission is checked only on commit.')}).catch(err=>{if(loginEpoch===epoch&&check())status('Connected; search and tag loading failed: '+err.message)}).finally(()=>{if(loginEpoch===epoch){indexLoading=false;if(!tagsReady)$('searchCount').textContent='Search index unavailable. Refresh to retry.';updateSave()}})}catch(err){logout('Connection failed: '+err.message)}})});
-$('logout').onclick=()=>logout();$('search').oninput=list;$('scope').onchange=list;$('refresh').onclick=()=>{if(indexLoading)return;return run(refresh)};
+$('auth').addEventListener('submit',e=>{e.preventDefault();if(busy)return;const t=$('token').value.trim();$('token').value='';if(!t.startsWith('github_pat_'))return status('Fine-grained PAT required');token=t;controller=new AbortController();started=Date.now();run(async()=>{try{status('Connecting…');await refresh();$('login').hidden=true;$('editor').hidden=false;fill(null,nextThoughtName());if(searchIndex.length===files.length)status('Connected. Write permission is checked only on commit.')}catch(err){logout('Connection failed: '+err.message)}})});
+$('logout').onclick=()=>logout();$('search').oninput=list;$('scope').onchange=list;$('refresh').onclick=()=>run(refresh);
 $('new').onclick=()=>{if(busy||!discard())return;original=null;sha=null;loadedName=null;fill(null,nextThoughtName())};
 function openDoc(name){return run(async()=>{if(!discard()||!name)return;const f=await api(path(name)+ref);if(f.encoding!=='base64')throw Error('Unsupported encoding');const source=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));const p=parse(source);original=p;sha=f.sha;loadedName=name;fill(p,name);status('Loaded '+name)})}
 $('edit').oninput=()=>{dirty=true;preview()};
-$('edit').onsubmit=e=>{e.preventDefault();run(async()=>{if(!tagsReady)throw Error('Refresh tag catalog before saving');if(sha&&snapshot()===baseline)return;const name=$('filename').value;const url=path(name);if(sha&&name!==loadedName)throw Error('Cannot rename existing file');const content=serialize(original,fields());if(!window.confirm('Commit '+name+' to '+BRANCH+'?'))return;const submitted=snapshot();committing=true;updateSave();const bytes=new TextEncoder().encode(content);let binary='';for(const b of bytes)binary+=String.fromCharCode(b);const result=await api(url,'PUT',{message:(sha?'Update':'Add')+' thought: '+name,content:btoa(binary),branch:BRANCH,...(sha?{sha}:{})});sha=result.content.sha;loadedName=name;original=parse(content);$('filename').readOnly=true;baseline=submitted;lastCommit={sha:result.commit.sha,time:new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'long'}).format(new Date(result.commit.committer?.date||Date.now()))};committing=false;updateSave();status('Committed '+result.commit.sha+' to '+BRANCH);try{await refresh()}catch(err){if(check())status('Commit succeeded; tag refresh failed: '+err.message)}})};
+$('edit').onsubmit=e=>{e.preventDefault();run(async()=>{if(!tagsReady)throw Error('Refresh tag catalog before saving');if(sha&&snapshot()===baseline)return;const name=$('filename').value;const url=path(name);if(sha&&name!==loadedName)throw Error('Cannot rename existing file');const content=serialize(original,fields());if(!window.confirm('Commit '+name+' to '+BRANCH+'?'))return;const submitted=snapshot();committing=true;updateSave();const bytes=new TextEncoder().encode(content);let binary='';for(const b of bytes)binary+=String.fromCharCode(b);const result=await api(url,'PUT',{message:(sha?'Update':'Add')+' thought: '+name,content:btoa(binary),branch:BRANCH,...(sha?{sha}:{})});sha=result.content.sha;loadedName=name;original=parse(content);$('filename').readOnly=true;baseline=submitted;lastCommit={sha:result.commit.sha,time:new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'long'}).format(new Date(result.commit.committer?.date||Date.now()))};committing=false;updateSave();status('Committed '+result.commit.sha+' to '+BRANCH);const modifiedText=original.lines.find(x=>x.startsWith('last_modified_at: '))?.slice(18)||'';
+const record={...original,name,blobSha:sha,modifiedText,modified:Date.parse(modifiedText)||0};
+sessionUpdates.set(name,record);files=[...files.filter(f=>f.name!==name),{name,sha,type:'file'}];applyIndex([...searchIndex.filter(d=>d.name!==name),record])})};
 
 const repoApi='https://api.github.com/repos/lazyjobseeker/lazyjobseeker.github.io';
 async function translate(source,target){
