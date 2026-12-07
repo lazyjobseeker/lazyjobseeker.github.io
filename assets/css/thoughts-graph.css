@@ -1,0 +1,9 @@
+#thoughts-graph-ui [hidden],#thoughts-list[hidden]{display:none!important}
+#thoughts-graph-ui .tg-tabs,#thoughts-graph-ui .tg-tools{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0;align-items:center}
+#thoughts-graph-ui button{font:inherit;font-size:.8em;padding:.3em .7em;border:1px solid #aaa;border-radius:4px;background:transparent;color:inherit;cursor:pointer}
+#thoughts-graph-ui button[aria-pressed=true]{background:#526c82;color:white}
+#thoughts-graph-ui input{flex:1;min-width:100px;width:auto;margin:0;font-size:.8em}
+#thoughts-graph-ui .tg-canvas{width:100%;height:clamp(320px,55vh,600px);position:relative;overflow:hidden;border:1px solid #aaa;border-radius:4px;background:#fafafa}
+#thoughts-graph-ui .tg-details{font-size:.85em;overflow-wrap:anywhere}
+#thoughts-graph-ui .tg-details button{display:block;text-align:left;margin:.3em 0}
+#thoughts-graph-ui .tg-status{font-size:.75em;margin:.4em 0}

@@ -14,9 +14,15 @@ classes: wide
 nopaginator: true
 ---
 
+{% include thoughts-graph.html %}
+
+<div id="thoughts-list" markdown="1">
+
 {% assign items = site.thoughts | sort: "last_modified_at" | reverse %}
 
 {% for item in items %}
+
+<span id="thought-{{ item.path | split: '/' | last | remove: '.md' | escape }}"></span>
 
 #### {{ item.title.ko }}
 
@@ -32,3 +38,5 @@ Tags: {% for tag in item.tags -%}<code>{{ tag }}</code>{%- endfor %}
 <br>
 
 {% endfor %}
+
+</div>

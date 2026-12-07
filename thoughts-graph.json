@@ -1,0 +1,4 @@
+---
+layout: null
+---
+{"thoughts":[{% for item in site.thoughts %}{"id":{{ item.path | split: '/' | last | remove: '.md' | jsonify }},"title":{{ item.title | jsonify }},"tags":{{ item.tags | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}]}

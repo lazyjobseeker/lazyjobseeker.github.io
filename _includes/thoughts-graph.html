@@ -1,0 +1,11 @@
+<link rel="stylesheet" href="{{ '/assets/css/thoughts-graph.css' | relative_url }}">
+<div id="thoughts-graph-ui" data-lang="{{ page.lang }}" data-json="{{ '/thoughts-graph.json' | relative_url }}" data-library="{{ '/assets/js/vendor/cytoscape.min.js' | relative_url }}">
+  <div class="tg-tabs" hidden><button type="button" data-view="list" aria-pressed="true">List</button><button type="button" data-view="graph" aria-pressed="false">Graph</button></div>
+  <section id="thoughts-graph-panel" hidden>
+    <div class="tg-tools"><input type="search" aria-label="Search thoughts or tags" placeholder="Search thoughts or tags"><button type="button" data-action="in" aria-label="Zoom in">+</button><button type="button" data-action="out" aria-label="Zoom out">−</button><button type="button" data-action="reset">Reset</button></div>
+    <div class="tg-canvas" aria-label="Thoughts network"></div>
+    <p class="tg-status" role="status"></p>
+    <div class="tg-details"></div>
+  </section>
+</div>
+<script defer src="{{ '/assets/js/thoughts-graph.js' | relative_url }}"></script>
