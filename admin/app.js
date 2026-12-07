@@ -23,9 +23,13 @@ function applyIndex(index){
 }
 async function refresh(next=null){
   const e=epoch;
-  const [listing,response]=await Promise.all([next??api(BASE+ref),fetch(new URL('./search-index.json',import.meta.url),{cache:'no-store',signal:controller.signal})]);
+  const indexUrl=new URL('./search-index.json',window.location.href.endsWith('/admin')?window.location.href+'/':window.location.href);
+  const [listing,response]=await Promise.all([
+    Promise.resolve(next??api(BASE+ref)).catch(err=>{throw Error('GitHub file list: '+err.message)}),
+    fetch(indexUrl,{cache:'no-store',signal:controller.signal}).catch(err=>{throw Error('Search index ('+indexUrl.pathname+'): '+err.message)})
+  ]);
   if(!response.ok)throw Error('Search index HTTP '+response.status);
-  const rows=await response.json();
+  const rows=await response.json().catch(()=>{throw Error('Search index is not valid JSON; check Pages deployment')});
   if(!Array.isArray(rows))throw Error('Invalid search index');
   const index=new Map();
   for(const d of rows){
