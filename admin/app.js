@@ -66,7 +66,7 @@ $('createTag').onclick=()=>{try{const t=newTag($('tagSearch').value,catalog);if(
 function fields(){return {koTitle:$('koTitle').value,enTitle:$('enTitle').value,tagsText:selected.join('\n'),ko:$('ko').value,en:$('en').value}}
 function snapshot(){return JSON.stringify({name:$('filename').value,...fields(),tagsText:[...selected].sort().join('\n')})}
 function updateSave(){dirty=baseline!==null&&snapshot()!==baseline;const saved=!!sha&&!dirty;const b=$('save'),s=$('saveState');b.disabled=busy||!tagsReady||saved;b.textContent=committing?'Committing…':saved?'No changes to commit':'Review & commit';s.dataset.state=committing?'busy':saved?'saved':'unsaved';s.textContent=committing?'Committing to GitHub…':saved?'All changes saved':sha?'Unsaved changes':'Not saved yet';$('lastCommit').textContent=lastCommit?'Last commit: '+lastCommit.time+' · '+lastCommit.sha.slice(0,12):sha?'Loaded from GitHub · file SHA '+sha.slice(0,12):'';for(const el of $('edit').querySelectorAll('input,textarea,button'))if(el!==b)el.disabled=busy||(el.id==='tagSearch'&&!tagsReady)}
-function preview(){updateSave();try{$('preview').textContent=serialize(original,fields())}catch(e){$('preview').textContent=e.message}}
+function preview(){updateSave();updateThreads();try{$('preview').textContent=serialize(original,fields())}catch(e){$('preview').textContent=e.message}}
 function nextThoughtName(){const stem=pacificDate()+'-thought';const names=new Set(files.map(f=>f.name));let name=stem+'.md',n=2;while(names.has(name))name=stem+'-'+(n++)+'.md';return name}
 function fill(f,name){$('edit').reset();$('filename').value=name;$('filename').readOnly=!!sha;for(const k of ['koTitle','enTitle','ko','en'])$(k).value=f?.[k]||'';selected=uniqueTags((f?.tagsText||'').split('\n'));lastCommit=null;baseline=snapshot();renderTags();preview()}
 function discard(){return !dirty||window.confirm('Discard unsaved changes?')}
@@ -76,9 +76,9 @@ $('logout').onclick=()=>logout();$('search').oninput=list;$('scope').onchange=li
 $('new').onclick=()=>{if(busy||!discard())return;original=null;sha=null;loadedName=null;fill(null,nextThoughtName())};
 function openDoc(name){return run(async()=>{if(!discard()||!name)return;const f=await api(path(name)+ref);if(f.encoding!=='base64')throw Error('Unsupported encoding');const source=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));const p=parse(source);original=p;sha=f.sha;loadedName=name;fill(p,name);showTab('write');status('Loaded '+name)})}
 $('edit').oninput=()=>{dirty=true;preview()};
-$('edit').onsubmit=e=>{e.preventDefault();run(async()=>{if(!tagsReady)throw Error('Refresh tag catalog before saving');if(sha&&snapshot()===baseline)return;const name=$('filename').value;const url=path(name);if(sha&&name!==loadedName)throw Error('Cannot rename existing file');const content=serialize(original,fields());if(!window.confirm('Commit '+name+' to '+BRANCH+'?'))return;const submitted=snapshot();committing=true;updateSave();const bytes=new TextEncoder().encode(content);let binary='';for(const b of bytes)binary+=String.fromCharCode(b);const result=await api(url,'PUT',{message:(sha?'Update':'Add')+' thought: '+name,content:btoa(binary),branch:BRANCH,...(sha?{sha}:{})});sha=result.content.sha;loadedName=name;original=parse(content);$('filename').readOnly=true;baseline=submitted;lastCommit={sha:result.commit.sha,time:new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'long'}).format(new Date(result.commit.committer?.date||Date.now()))};committing=false;updateSave();status('Committed '+result.commit.sha+' to '+BRANCH);const modifiedText=original.lines.find(x=>x.startsWith('last_modified_at: '))?.slice(18)||'';
+$('edit').onsubmit=e=>{e.preventDefault();run(async()=>{if(!tagsReady)throw Error('Refresh tag catalog before saving');if(sha&&snapshot()===baseline)return;const name=$('filename').value;const url=path(name);if(sha&&name!==loadedName)throw Error('Cannot rename existing file');const content=serialize(original,fields());if(!window.confirm('Commit '+name+' to '+BRANCH+'?'))return;const threads=threadsPayload();if(Object.values(threads).some(t=>Array.from(t).length>500||!t.trim()))throw Error('Threads text must contain 1–500 characters. Edit it or deselect the language.');const submitted=snapshot();committing=true;updateSave();const bytes=new TextEncoder().encode(content);let binary='';for(const b of bytes)binary+=String.fromCharCode(b);const result=await api(url,'PUT',{message:(sha?'Update':'Add')+' thought: '+name,content:btoa(binary),branch:BRANCH,...(sha?{sha}:{})});sha=result.content.sha;loadedName=name;original=parse(content);$('filename').readOnly=true;baseline=submitted;lastCommit={sha:result.commit.sha,time:new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'medium',timeStyle:'long'}).format(new Date(result.commit.committer?.date||Date.now()))};committing=false;updateSave();status('Committed '+result.commit.sha+' to '+BRANCH);const modifiedText=original.lines.find(x=>x.startsWith('last_modified_at: '))?.slice(18)||'';
 const record={...original,name,blobSha:sha,modifiedText,modified:Date.parse(modifiedText)||0};
-sessionUpdates.set(name,record);files=[...files.filter(f=>f.name!==name),{name,sha,type:'file'}];applyIndex([...searchIndex.filter(d=>d.name!==name),record])})};
+sessionUpdates.set(name,record);files=[...files.filter(f=>f.name!==name),{name,sha,type:'file'}];applyIndex([...searchIndex.filter(d=>d.name!==name),record]);if(Object.keys(threads).length){try{await api(repoApi+'/actions/workflows/thought-threads.yml/dispatches','POST',{ref:BRANCH,inputs:{request_id:result.commit.sha,...threads}});status('Blog committed; Threads workflow requested. Check Actions for publication result.')}catch(err){status('Blog committed; Threads request failed or uncertain: '+err.message+' — check Actions before retrying.')}finally{for(const lang of ['ko','en']){const el=$(lang+'Threads');if(el)el.checked=false}updateThreads()}}})};
 
 const repoApi='https://api.github.com/repos/lazyjobseeker/lazyjobseeker.github.io';
 async function translate(source,target){
@@ -106,3 +106,22 @@ async function translate(source,target){
 }
 $('translateKoEn').onclick=()=>run(()=>translate('ko','en'));
 $('translateEnKo').onclick=()=>run(()=>translate('en','ko'));
+
+function threadsPayload(){
+  const result={};
+  for(const lang of ['ko','en'])if($(lang+'Threads')?.checked)result[lang]=$(lang+'ThreadsText').value;
+  return result;
+}
+function updateThreads(){
+  for(const lang of ['ko','en']){
+    const check=$(lang+'Threads'),field=$(lang+'ThreadsText'),count=$(lang+'ThreadsCount');
+    if(!check||!field||!count)continue;
+    field.hidden=!check.checked;
+    const n=Array.from(check.checked?field.value:$(lang).value).length;
+    count.textContent=n+' / 500 characters'+(n>500?' — exceeds Threads limit':'');
+  }
+}
+for(const lang of ['ko','en']){
+  const check=$(lang+'Threads');
+  if(check)check.onchange=()=>{if(check.checked)$(lang+'ThreadsText').value=$(lang).value.trim();updateThreads()};
+}
