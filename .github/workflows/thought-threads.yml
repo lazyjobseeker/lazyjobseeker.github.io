@@ -1,0 +1,56 @@
+name: Publish Thought to Threads
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        required: true
+        type: string
+      ko:
+        type: string
+      en:
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: threads-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish selected languages
+        env:
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          KO: ${{ inputs.ko }}
+          EN: ${{ inputs.en }}
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.parse, urllib.error
+          token = os.environ['THREADS_ACCESS_TOKEN']
+          if not token:
+              raise SystemExit('Missing Threads access token')
+          posts = [(lang, os.environ[lang]) for lang in ('KO', 'EN') if os.environ[lang]]
+          if not posts or any(not text.strip() or len(text) > 500 for _, text in posts):
+              raise SystemExit('Invalid post length')
+          def post(endpoint, data):
+              req = urllib.request.Request('https://graph.threads.net/v1.0/me/' + endpoint,
+                  data=urllib.parse.urlencode(data).encode(),
+                  headers={'Authorization': 'Bearer ' + token})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      return json.load(response)['id']
+              except urllib.error.HTTPError as exc:
+                  raise RuntimeError('Threads HTTP ' + str(exc.code)) from None
+          failed = False
+          for lang, text in posts:
+              try:
+                  creation = post('threads', {'media_type': 'TEXT', 'text': text})
+                  published = post('threads_publish', {'creation_id': creation})
+                  print(lang + ' published: ' + str(published))
+              except Exception as exc:
+                  failed = True
+                  print(lang + ' failed or uncertain: ' + type(exc).__name__)
+          if failed:
+              raise SystemExit('Check account before retrying; partial publication possible')
+          PY
