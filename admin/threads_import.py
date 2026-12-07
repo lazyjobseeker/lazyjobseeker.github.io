@@ -1,0 +1,42 @@
+import base64, json, os, re, subprocess, tempfile, urllib.request, urllib.parse, urllib.error
+from translate import request
+
+def main():
+    rid = os.environ['REQUEST_ID']
+    if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', rid):
+        raise SystemExit('Invalid request ID')
+    key = base64.b64decode(os.environ['PUBLIC_KEY'], validate=True)
+    if len(key) > 600:
+        raise SystemExit('Invalid key')
+    result = {'request_id': rid}
+    try:
+        cursor = os.environ.get('CURSOR', '')
+        if len(cursor) > 2048: raise ValueError()
+        params = {'fields':'id,text,timestamp,permalink,media_type','limit':25}
+        if cursor: params['after'] = cursor
+        token = os.environ['THREADS_ACCESS_TOKEN']
+        if not token: raise ValueError()
+        req = urllib.request.Request('https://graph.threads.net/v1.0/me/threads?' + urllib.parse.urlencode(params), headers={'Authorization':'Bearer '+token})
+        with urllib.request.urlopen(req, timeout=30) as response:
+            data = json.load(response)
+        result['posts'] = [{k:p.get(k) for k in ('id','text','timestamp','permalink')} for p in data['data'] if p.get('media_type') == 'TEXT' and isinstance(p.get('text'),str) and re.fullmatch(r'[0-9]{1,30}',str(p.get('id','')))]
+        paging = data.get('paging',{})
+        result['cursor'] = paging.get('cursors',{}).get('after','') if paging.get('next') else ''
+    except Exception as exc:
+        result['error'] = 'Threads lookup failed' + (' (HTTP '+str(exc.code)+')' if isinstance(exc,urllib.error.HTTPError) else '')
+    # RSA-OAEP encrypted chunks; only the requesting browser has the private key.
+    raw = json.dumps(result,ensure_ascii=False).encode()
+    with tempfile.TemporaryDirectory() as d:
+        path = d+'/key.der'
+        with open(path,'wb') as f: f.write(key)
+        chunks = []
+        for i in range(0,len(raw),190):
+            encrypted = subprocess.run(['openssl','pkeyutl','-encrypt','-pubin','-keyform','DER','-inkey',path,'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256','-pkeyopt','rsa_mgf1_md:sha256'],input=raw[i:i+190],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True).stdout
+            chunks.append(base64.b64encode(encrypted).decode())
+    payload = base64.b64encode(json.dumps({'chunks':chunks}).encode()).decode()
+    base = 'https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']
+    headers = {'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}
+    request(base+'/contents/import-results/'+rid+'.json',{'message':'Encrypted Threads import '+rid,'content':payload,'branch':'thought-translation-results'},'PUT',headers)
+
+if __name__ == '__main__':
+    main()
