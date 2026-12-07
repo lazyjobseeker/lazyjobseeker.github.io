@@ -2,15 +2,18 @@ name: Publish Thought to Threads
 on:
   workflow_dispatch:
     inputs:
-      request_id:
+      filename:
         required: true
         type: string
-      ko:
-        type: string
-      en:
+      language:
+        required: true
+        type: choice
+        options: [ko, en]
+      body:
+        required: true
         type: string
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: threads-publish
   cancel-in-progress: false
@@ -19,38 +22,57 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Publish selected languages
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - name: Publish and record state
         env:
           THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
-          KO: ${{ inputs.ko }}
-          EN: ${{ inputs.en }}
+          FILENAME: ${{ inputs.filename }}
+          LANGUAGE: ${{ inputs.language }}
+          BODY: ${{ inputs.body }}
         run: |
           python - <<'PY'
-          import os, json, urllib.request, urllib.parse, urllib.error
+          import os, json, re, pathlib, subprocess, datetime, urllib.request, urllib.parse
+          name, lang, body = (os.environ[k] for k in ('FILENAME','LANGUAGE','BODY'))
           token = os.environ['THREADS_ACCESS_TOKEN']
-          if not token:
-              raise SystemExit('Missing Threads access token')
-          posts = [(lang, os.environ[lang]) for lang in ('KO', 'EN') if os.environ[lang]]
-          if not posts or any(not text.strip() or len(text) > 500 for _, text in posts):
-              raise SystemExit('Invalid post length')
-          def post(endpoint, data):
-              req = urllib.request.Request('https://graph.threads.net/v1.0/me/' + endpoint,
-                  data=urllib.parse.urlencode(data).encode(),
-                  headers={'Authorization': 'Bearer ' + token})
-              try:
-                  with urllib.request.urlopen(req, timeout=30) as response:
-                      return json.load(response)['id']
-              except urllib.error.HTTPError as exc:
-                  raise RuntimeError('Threads HTTP ' + str(exc.code)) from None
-          failed = False
-          for lang, text in posts:
-              try:
-                  creation = post('threads', {'media_type': 'TEXT', 'text': text})
-                  published = post('threads_publish', {'creation_id': creation})
-                  print(lang + ' published: ' + str(published))
-              except Exception as exc:
-                  failed = True
-                  print(lang + ' failed or uncertain: ' + type(exc).__name__)
-          if failed:
-              raise SystemExit('Check account before retrying; partial publication possible')
+          if not token or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*\.md',name) or '..' in name or lang not in ('ko','en') or not body.strip() or len(body)>500:
+              raise SystemExit('Invalid input or missing token')
+          path = pathlib.Path('_thoughts') / name
+          def git(*args):
+              subprocess.run(['git',*args],check=True)
+          def read():
+              source=path.read_text()
+              parts=source.split('---\n',2)
+              if len(parts)!=3 or parts[0]: raise ValueError('Invalid front matter')
+              match=re.search(r'^social: (.+)$',parts[1],re.M)
+              if not match and re.search(r'^social:',parts[1],re.M): raise ValueError('Unsupported social format')
+              return parts, json.loads(match[1]) if match else {}
+          def save(parts,social,message):
+              line='social: '+json.dumps(social,ensure_ascii=False)
+              if re.search(r'^social: ',parts[1],re.M):
+                  parts[1]=re.sub(r'^social: .*$',lambda _:line,parts[1],flags=re.M)
+              else: parts[1]+=line+'\n'
+              path.write_text('---\n'.join(parts))
+              git('add',str(path)); git('commit','-m',message); git('push','origin','HEAD:master')
+          git('config','user.name','github-actions[bot]')
+          git('config','user.email','41898282+github-actions[bot]@users.noreply.github.com')
+          parts,social=read()
+          state=social.setdefault('threads',{}).setdefault(lang,{})
+          if state.get('published') or state.get('pending'): raise SystemExit('Already published or pending; verify before retry')
+          state.update(published=False,pending=True)
+          save(parts,social,'Reserve Threads publication: '+name+' '+lang)
+          def post(endpoint,data):
+              req=urllib.request.Request('https://graph.threads.net/v1.0/me/'+endpoint,data=urllib.parse.urlencode(data).encode(),headers={'Authorization':'Bearer '+token})
+              with urllib.request.urlopen(req,timeout=30) as response: return json.load(response)['id']
+          try:
+              creation=post('threads',{'media_type':'TEXT','text':body})
+              published=post('threads_publish',{'creation_id':creation})
+          except Exception:
+              raise SystemExit('Publication uncertain; pending lock retained. Verify Threads before clearing.')
+          print('Published ID:',published)
+          git('pull','--rebase','origin','master')
+          parts,social=read()
+          social.setdefault('threads',{})[lang]={'published':True,'pending':False,'post_id':str(published),'published_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+          save(parts,social,'Record Threads publication: '+name+' '+lang)
           PY
