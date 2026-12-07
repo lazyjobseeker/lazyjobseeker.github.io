@@ -26,7 +26,7 @@ nopaginator: true
 
 <span id="thought-{{ item.path | split: '/' | last | remove: '.md' | escape }}"></span>
 
-#### {{ item.title.en }}
+<h4 class="tg-source-title">{{ item.title.en | escape }}</h4>
 
 {%- assign en = item.content
   | split: '<!-- lang:en -->'
@@ -38,7 +38,7 @@ nopaginator: true
 {{ en | markdownify }}
 </div>
 
-Tags: {% for tag in item.tags -%}<code>{{ tag }}</code>{%- endfor %}
+<div class="tg-source-tags">Tags: {% for tag in item.tags -%}<code>{{ tag | escape }}</code>{%- endfor %}</div>
 <br>
 
 </div>

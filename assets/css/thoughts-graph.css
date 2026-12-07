@@ -1,5 +1,4 @@
 #thoughts-graph-ui [hidden],#thoughts-list[hidden]{display:none!important}
-#thoughts-graph-ui .tg-tabs,#thoughts-graph-ui .tg-tools{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0;align-items:center}
 #thoughts-graph-ui button{font:inherit;font-size:.8em;padding:.3em .7em;border:1px solid #aaa;border-radius:4px;background:transparent;color:inherit;cursor:pointer}
 #thoughts-graph-ui button[aria-pressed=true]{background:#526c82;color:white}
 #thoughts-graph-ui input{flex:1;min-width:100px;width:auto;margin:0;font-size:.8em}
@@ -21,11 +20,6 @@
 #thoughts-graph-ui .tg-legend{display:flex;align-items:center;gap:6px}
 #thoughts-graph-ui .tg-legend i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#94a3b8}
 #thoughts-graph-ui .tg-legend i:nth-of-type(2){width:12px;height:12px;background:#364b60;margin-left:8px}
-#thoughts-graph-ui .tg-tabs{gap:0}
-#thoughts-graph-ui .tg-tabs button{border-radius:0;border-color:#d6dbe0}
-#thoughts-graph-ui .tg-tabs button:first-child{border-radius:5px 0 0 5px}
-#thoughts-graph-ui .tg-tabs button:last-child{border-radius:0 5px 5px 0;border-left:0}
-#thoughts-graph-ui .tg-tabs button[aria-pressed=true]{background:#364b60}
 #thoughts-graph-ui .tg-frame:fullscreen,#thoughts-graph-ui .tg-frame.tg-expanded{display:flex;flex-direction:column;border:0;border-radius:0;width:100%;height:100%;background:#fff}
 #thoughts-graph-ui .tg-frame.tg-expanded{position:fixed;inset:0;z-index:2147483647;height:100dvh}
 #thoughts-graph-ui .tg-frame:fullscreen .tg-stage,#thoughts-graph-ui .tg-frame.tg-expanded .tg-stage{flex:1}
@@ -53,3 +47,12 @@
 #thoughts-graph-ui .tg-card-body pre,#thoughts-graph-ui .tg-card-body table{max-width:100%;overflow-x:auto}
 #thoughts-graph-ui .tg-more{display:block;margin:1rem auto}
 #thoughts-graph-ui .tg-card-empty{grid-column:1/-1;color:#64748b}
+
+#thoughts-graph-ui .tg-card-summary{display:block;cursor:pointer;list-style:none;color:inherit}
+#thoughts-graph-ui .tg-card-summary::-webkit-details-marker{display:none}
+#thoughts-graph-ui .tg-card-summary .tg-card-date,#thoughts-graph-ui .tg-card-summary .tg-card-title,#thoughts-graph-ui .tg-card-summary .tg-card-preview,#thoughts-graph-ui .tg-card-hint{display:block}
+#thoughts-graph-ui .tg-card-hint{color:#526c82;font-size:.85em}
+#thoughts-graph-ui .tg-card-hint::before{content:'› ';font-weight:bold}
+#thoughts-graph-ui details[open] .tg-card-preview{display:none}
+#thoughts-graph-ui details[open] .tg-card-hint::before{content:'⌄ '}
+#thoughts-graph-ui .tg-card-summary:focus-visible{outline:2px solid #7895b2;outline-offset:4px}
