@@ -22,8 +22,19 @@ def main():
         result['posts'] = [{k:p.get(k) for k in ('id','text','timestamp','permalink')} for p in data['data'] if p.get('media_type') == 'TEXT' and isinstance(p.get('text'),str) and re.fullmatch(r'[0-9]{1,30}',str(p.get('id','')))]
         paging = data.get('paging',{})
         result['cursor'] = paging.get('cursors',{}).get('after','') if paging.get('next') else ''
+        print('Threads lookup: received '+str(len(data['data']))+' records; eligible text posts '+str(len(result['posts']))+'; more='+str(bool(result['cursor'])),flush=True)
     except Exception as exc:
-        result['error'] = 'Threads lookup failed' + (' (HTTP '+str(exc.code)+')' if isinstance(exc,urllib.error.HTTPError) else '')
+        detail = {'exception':type(exc).__name__}
+        if isinstance(exc,urllib.error.HTTPError):
+            detail['http_status'] = exc.code
+            try:
+                error = json.loads(exc.read(65536)).get('error',{})
+                for k in ('code','error_subcode'):
+                    if type(error.get(k)) is int: detail[k] = error[k]
+                if error.get('type') in ('OAuthException','GraphMethodException','GraphAPIException'): detail['type'] = error['type']
+            except Exception: pass
+        print('Threads lookup diagnostic: '+json.dumps(detail),flush=True)
+        result['error'] = 'Threads lookup failed: '+json.dumps(detail)
     # RSA-OAEP encrypted chunks; only the requesting browser has the private key.
     raw = json.dumps(result,ensure_ascii=False).encode()
     with tempfile.TemporaryDirectory() as d:
@@ -37,6 +48,8 @@ def main():
     base = 'https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']
     headers = {'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}
     request(base+'/contents/import-results/'+rid+'.json',{'message':'Encrypted Threads import '+rid,'content':payload,'branch':'thought-translation-results'},'PUT',headers)
+    print('Encrypted result saved',flush=True)
+    if 'error' in result: raise SystemExit('Threads lookup failed; encrypted diagnostic saved')
 
 if __name__ == '__main__':
     main()
