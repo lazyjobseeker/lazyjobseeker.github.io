@@ -1,4 +1,6 @@
 ---
 layout: null
+sitemap: false
+permalink: /thoughts-graph.json
 ---
-{"thoughts":[{% for item in site.thoughts %}{"id":{{ item.path | split: '/' | last | remove: '.md' | jsonify }},"title":{{ item.title | jsonify }},"tags":{{ item.tags | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}]}
+{"thoughts":[{% for item in site.thoughts %}{"id":{{ item.path | split: '/' | last | remove: '.md' | jsonify }},"title":{"ko":{{ item.title.ko | jsonify }},"en":{{ item.title.en | jsonify }}},"tags":{{ item.tags | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}]}
