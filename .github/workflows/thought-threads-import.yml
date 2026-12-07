@@ -1,0 +1,32 @@
+name: Import Threads posts
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        required: true
+        type: string
+      public_key:
+        required: true
+        type: string
+      cursor:
+        required: false
+        type: string
+permissions:
+  contents: write
+jobs:
+  fetch:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch and encrypt results
+        env:
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          PUBLIC_KEY: ${{ inputs.public_key }}
+          CURSOR: ${{ inputs.cursor }}
+        run: python3 admin/threads_import.py
