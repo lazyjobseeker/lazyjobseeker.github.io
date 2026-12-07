@@ -16,18 +16,35 @@ def main():
         if cursor: params['after'] = cursor
         token = os.environ['THREADS_ACCESS_TOKEN']
         if not token: raise ValueError()
-        req = urllib.request.Request('https://graph.threads.net/v1.0/me/threads?' + urllib.parse.urlencode(params), headers={'Authorization':'Bearer '+token})
-        with urllib.request.urlopen(req, timeout=30) as response:
-            data = json.load(response)
-        result['posts'] = [{k:p.get(k) for k in ('id','text','timestamp','permalink')} for p in data['data'] if isinstance(p.get('text'),str) and p['text'].strip() and re.fullmatch(r'[0-9]{1,30}',str(p.get('id','')))]
-        paging = data.get('paging',{})
-        result['cursor'] = paging.get('cursors',{}).get('after','') if paging.get('next') else ''
         from collections import Counter
-        kinds = Counter(str(p.get('media_type')) if re.fullmatch(r'[A-Z_]{1,40}',str(p.get('media_type'))) else 'MISSING_OR_UNKNOWN' for p in data['data'])
+        kinds = Counter()
+        posts = []
+        scanned = 0
+        seen = set()
+        # Scan up to ten upstream pages, stopping at a page boundary.
+        for page in range(10):
+            req = urllib.request.Request('https://graph.threads.net/v1.0/me/threads?' + urllib.parse.urlencode(params), headers={'Authorization':'Bearer '+token})
+            with urllib.request.urlopen(req, timeout=15) as response:
+                data = json.load(response)
+            for p in data['data']:
+                kind = str(p.get('media_type'))
+                kinds[kind if re.fullmatch(r'[A-Z_]{1,40}',kind) else 'UNKNOWN'] += 1
+                scanned += 1
+                pid = str(p.get('id',''))
+                if kind != 'REPOST_FACADE' and isinstance(p.get('text'),str) and p['text'].strip() and re.fullmatch(r'[0-9]{1,30}',pid) and pid not in seen:
+                    seen.add(pid)
+                    posts.append({k:p.get(k) for k in ('id','text','timestamp','permalink')})
+            paging = data.get('paging',{})
+            cursor = paging.get('cursors',{}).get('after','') if paging.get('next') else ''
+            if not cursor or cursor == params.get('after',''):
+                cursor = ''
+                break
+            if len(posts) >= 25: break
+            params['after'] = cursor
+        result['posts'] = posts
+        result['cursor'] = cursor
         print('Returned media type counts: '+json.dumps(kinds),flush=True)
-        print('Records with nonempty text: '+str(sum(1 for p in data['data'] if isinstance(p.get('text'),str) and p['text'].strip())),flush=True)
-        print('Threads media types: '+json.dumps({kind:sum(1 for p in data['data'] if p.get('media_type')==kind) for kind in ('TEXT','TEXT_POST','IMAGE','VIDEO','CAROUSEL_ALBUM')})+'; other='+str(sum(1 for p in data['data'] if p.get('media_type') not in ('TEXT','TEXT_POST','IMAGE','VIDEO','CAROUSEL_ALBUM'))),flush=True)
-        print('Threads lookup: received '+str(len(data['data']))+' records; eligible text posts '+str(len(result['posts']))+'; more='+str(bool(result['cursor'])),flush=True)
+        print('Threads lookup: scanned '+str(scanned)+' records; eligible posts '+str(len(posts))+'; more='+str(bool(cursor)),flush=True)
     except Exception as exc:
         detail = {'exception':type(exc).__name__}
         if isinstance(exc,urllib.error.HTTPError):
