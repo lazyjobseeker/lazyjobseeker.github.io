@@ -10,3 +10,5 @@
 .social-card{border:1px solid #d0d5dd;border-radius:6px;padding:8px}.result-open{display:block;width:100%;text-align:left;background:none;border:0;padding:0;margin:0}.social-tags{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:13px;color:#526174}.social-tags span{display:inline;margin:0}.social-icon{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:3px;margin:0;background:white}.social-icon svg{width:15px;height:15px}.social-icon[data-state=published]{background:#16834b;color:white;opacity:1}.social-icon[data-state=pending]{background:#fef3c7;color:#92400e;opacity:1}
 
 .social-icon[data-state=publishing]{background:#fef3c7;color:#92400e;opacity:1}.social-icon[data-state=failed]{background:#fee2e2;color:#b91c1c}.social-icon[data-state=uncertain]{background:#ffedd5;color:#c2410c;opacity:1}
+
+.social-tags .social-char-count{font-size:11px;color:#64748b;white-space:nowrap;font-variant-numeric:tabular-nums}
