@@ -10,19 +10,21 @@ let catalog=new Map(),selected=[],tagsReady=false;
 const max=86400000;
 function showTab(mode,focus=false){
   const write=mode==='write';
+  $('statistics').hidden=!$('editor').hidden&&mode!=='statistics';
+  if($('editor').hidden){$('statistics').removeAttribute('role');$('statistics').removeAttribute('aria-labelledby')}else{$('statistics').setAttribute('role','tabpanel');$('statistics').setAttribute('aria-labelledby','statisticsTab')}
   $('writePanel').hidden=!write;$('browsePanel').hidden=mode!=='browse';$('importPanel').hidden=mode!=='import';
-  for(const [id,active] of [['writeTab',write],['browseTab',mode==='browse'],['importTab',mode==='import']]){
+  for(const [id,active] of [['writeTab',write],['browseTab',mode==='browse'],['importTab',mode==='import'],['statisticsTab',mode==='statistics']]){
     $(id).setAttribute('aria-selected',String(active));$(id).tabIndex=active?0:-1;
   }
   if(mode==='browse')list();if(mode==='import')renderImports();
-  if(focus)$(write?'koTitle':mode==='browse'?'search':'importRefresh').focus();
+  if(focus)$(write?'koTitle':mode==='browse'?'search':mode==='statistics'?'statisticsTab':'importRefresh').focus();
 }
-for(const [id,mode] of [['writeTab','write'],['browseTab','browse'],['importTab','import']]){
+for(const [id,mode] of [['writeTab','write'],['browseTab','browse'],['importTab','import'],['statisticsTab','statistics']]){
   $(id).onclick=()=>showTab(mode,true);
-  $(id).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const modes=['write','browse','import'];const target=e.key==='Home'?'write':e.key==='End'?'import':modes[(modes.indexOf(mode)+(e.key==='ArrowRight'?1:2))%3];showTab(target);$(target+'Tab').focus()}};
+  $(id).onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const modes=['write','browse','import','statistics'];const target=e.key==='Home'?'write':e.key==='End'?'statistics':modes[(modes.indexOf(mode)+(e.key==='ArrowRight'?1:3))%4];showTab(target);$(target+'Tab').focus()}};
 }
 function status(s){$('status').textContent=s}
-function logout(reason='Logged out. Revoke your token on GitHub now.'){epoch++;clearBrowseGraph();importPosts=[];importCursor='';importOrigin=null;$('importResults').replaceChildren();baseline=null;lastCommit=null;committing=false;controller?.abort();token=null;controller=null;files=[];searchIndex=[];sessionUpdates.clear();socialCache.clear();socialReady=false;$('results').replaceChildren();$('searchCount').textContent='';$('search').value='';catalog=new Map();selected=[];tagsReady=false;renderTags();original=null;sha=null;loadedName=null;dirty=false;busy=false;$('auth').reset();$('edit').reset();updateBodyCounts();$('preview').textContent='';showTab('write');$('editor').hidden=true;$('login').hidden=false;status(reason)}
+function logout(reason='Logged out. Revoke your token on GitHub now.'){epoch++;clearBrowseGraph();importPosts=[];importCursor='';importOrigin=null;$('importResults').replaceChildren();baseline=null;lastCommit=null;committing=false;controller?.abort();token=null;controller=null;files=[];searchIndex=[];sessionUpdates.clear();socialCache.clear();socialReady=false;$('results').replaceChildren();$('searchCount').textContent='';$('search').value='';catalog=new Map();selected=[];tagsReady=false;renderTags();original=null;sha=null;loadedName=null;dirty=false;busy=false;$('auth').reset();$('edit').reset();updateBodyCounts();$('preview').textContent='';$('editor').hidden=true;$('login').hidden=false;showTab('write');status(reason)}
 function check(){if(token&&Date.now()-started>=max){logout('Session expired. Revoke your token on GitHub.');return false}return !!token}
 setInterval(check,1000);document.addEventListener('visibilitychange',check);window.addEventListener('pagehide',()=>logout());window.addEventListener('pageshow',e=>{if(e.persisted)logout()});
 function path(name){if(!/^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/.test(name)||name.includes('..'))throw Error('Invalid filename');return BASE+'/'+encodeURIComponent(name)}
