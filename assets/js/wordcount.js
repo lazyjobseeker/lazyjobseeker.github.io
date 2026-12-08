@@ -19,7 +19,7 @@ fetch(jsonFile_wc)
       data: {
         labels: labels,
         datasets: [{
-          data: values,
+          data: values.map(value => Math.log1p(value)),
           borderWidth: 2,
           pointBackgroundColor: 'rgba(66, 173, 255, 1)',
           pointBorderColor: 'rgba(66, 173, 255, 1)',
@@ -34,6 +34,11 @@ fetch(jsonFile_wc)
       options: {
         plugins: {
           legend: { display: false},
+          tooltip: {
+            callbacks: {
+              label: context => values[context.dataIndex].toLocaleString()
+            }
+          },
           title: { display: true, text: '✏️ WORDCOUNT GROWTH', align: 'start'}
         },
         scales: {
@@ -54,7 +59,21 @@ fetch(jsonFile_wc)
           },
           y: {
             grid: { display: true },
-            beginAtZero: true
+            beginAtZero: true,
+            max: Math.log1p(Math.max(10, ...values)),
+            afterBuildTicks: scale => {
+              const ticks = [0];
+              for (let count = 10; Math.log1p(count) <= scale.max; count *= 10) {
+                ticks.push(Math.log1p(count));
+              }
+              scale.ticks = ticks.map(value => ({ value }));
+            },
+            ticks: {
+              callback: value => {
+                const count = Math.round(Math.expm1(value));
+                return count >= 1000 ? `${count / 1000}k` : String(count);
+              }
+            }
           }
         },
         maintainAspectRatio: false,
