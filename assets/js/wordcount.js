@@ -60,7 +60,7 @@ fetch(jsonFile_wc)
           y: {
             grid: { display: true },
             beginAtZero: true,
-            max: Math.log1p(Math.max(10, ...values)),
+            max: Math.log1p(10 ** Math.ceil(Math.log10(Math.max(10, ...values)))),
             afterBuildTicks: scale => {
               const ticks = [0];
               for (let count = 10; Math.log1p(count) <= scale.max; count *= 10) {
