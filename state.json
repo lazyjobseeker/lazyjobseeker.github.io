@@ -10,5 +10,16 @@
         "post_id": "18085615943724543"
       }
     }
+  },
+  "2026-12-07-thought-2.md": {
+    "threads": {
+      "ko": {
+        "status": "publishing",
+        "published": false,
+        "request_id": "3ce68db4-d497-4d8c-9959-6dde2961b413",
+        "source_sha": "8b80c488eafa3f24672b6a613d1fec11407c08d3",
+        "updated_at": "2026-12-08T03:52:48.031289+00:00"
+      }
+    }
   }
 }
