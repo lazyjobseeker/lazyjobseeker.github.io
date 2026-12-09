@@ -33,3 +33,7 @@
 #story-graph-ui .tg-frame:fullscreen,#story-graph-ui .tg-frame.tg-expanded{display:flex;flex-direction:column;background:#fff}
 #story-graph-ui .tg-frame.tg-expanded{position:fixed;inset:0;z-index:1000;border-radius:0}
 #story-graph-ui .tg-frame:fullscreen .tg-stage,#story-graph-ui .tg-frame.tg-expanded .tg-stage{flex:1;height:auto;min-height:0}
+
+/* Story card list / editor: 1:2 on desktop, stacked on mobile. */
+#storyPanel .columns{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+@media(max-width:650px){#storyPanel .columns{grid-template-columns:minmax(0,1fr)}}
