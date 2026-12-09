@@ -18,3 +18,18 @@
 #statistics{margin-top:16px;min-width:0}.stats-controls{display:flex;align-items:end;flex-wrap:wrap;gap:12px}.stats-controls label{margin:0}.stats-controls select{width:auto}.stats-charts{display:grid;gap:12px;margin-top:12px}.stats-card{border:1px solid #d0d5dd;border-radius:8px;padding:12px;min-width:0}.stats-card h3{font-size:14px;margin:0 0 12px}.stats-card svg{display:block;width:100%;height:auto}.stats-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}.stats-metrics small,.stats-metrics strong{display:block}.stats-metrics small,#statistics [role=status]{font-size:12px;color:#526174}.stats-metrics strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.editor-tabs{flex-wrap:wrap;min-width:0}@media(max-width:650px){.editor-tabs button{padding:9px 8px}.stats-card{padding:8px}}
 
 #storyPanel{border:0;padding:0}#storyPanel small{font-size:12px;color:#526174}#storyList{display:grid;gap:8px;max-height:75vh;overflow:auto}#storyStatus,#storyId,#storyMetrics{overflow-wrap:anywhere;white-space:pre-wrap}#storyEdit{min-width:0}#storyPanel .columns{align-items:start}
+
+/* Private story graph: explicit canvas dimensions and responsive controls. */
+#story-graph-ui{margin:12px 0 16px;min-width:0}
+#story-graph-ui .tg-frame{border:1px solid #d0d5dd;border-radius:10px;background:#fff;overflow:hidden;min-width:0}
+#story-graph-ui .tg-tools,#story-graph-ui .tg-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;background:#f5f6f8}
+#story-graph-ui .tg-stage{position:relative;min-width:0;height:clamp(320px,58vh,660px)}
+#story-graph-ui .tg-canvas{position:absolute;inset:0;width:100%;height:100%;min-height:1px}
+#story-graph-ui .tg-controls{position:absolute;right:10px;bottom:10px;display:flex;gap:4px;z-index:2}
+#story-graph-ui .tg-controls button{margin:0;background:#fff;min-width:36px}
+#story-graph-ui .tg-status,#story-graph-ui .tg-legend{font-size:13px;color:#526174;overflow-wrap:anywhere}
+#story-graph-ui .tg-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;margin:0 3px 0 6px}
+#story-graph-ui .tg-legend i:nth-of-type(2){background:#364b60}
+#story-graph-ui .tg-frame:fullscreen,#story-graph-ui .tg-frame.tg-expanded{display:flex;flex-direction:column;background:#fff}
+#story-graph-ui .tg-frame.tg-expanded{position:fixed;inset:0;z-index:1000;border-radius:0}
+#story-graph-ui .tg-frame:fullscreen .tg-stage,#story-graph-ui .tg-frame.tg-expanded .tg-stage{flex:1;height:auto;min-height:0}
