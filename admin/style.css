@@ -52,3 +52,11 @@
 #storyCardCounts{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;font-size:14px;color:#526174;margin-bottom:6px}
 #storyCardActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 #storyCardActions button{margin:0}
+
+/* Read-only hierarchical manuscript, with Episode navigation. */
+.story-manuscript-reader{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;min-height:8rem;padding:12px;border:1px solid #aab2bf;border-radius:6px;cursor:default}
+.story-manuscript-reader[hidden],#storyManuscript[hidden]{display:none!important}
+.story-episode-segment{position:relative;cursor:pointer;border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.story-episode-segment:hover,.story-episode-segment:focus-visible{background:#e8eff6;outline:1px solid #8da8c0;outline-offset:2px}
+.story-episode-segment:hover::before,.story-episode-segment:focus-visible::before{content:attr(data-title);position:absolute;bottom:100%;left:0;z-index:5;white-space:normal;width:max-content;max-width:260px;padding:3px 8px;background:#334155;color:white;font:12px system-ui,sans-serif;border-radius:4px;pointer-events:none}
+.story-episode-empty{color:#64748b;font-style:italic}
