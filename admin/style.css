@@ -46,3 +46,9 @@
 #storyEdit .story-fields-hierarchy{grid-template-columns:minmax(0,3fr) minmax(0,6fr) minmax(0,1fr)}
 #storyEdit .story-fields-hierarchy #storyOrder{padding-inline:3px}
 @media(max-width:480px){#storyEdit .story-fields-hierarchy{grid-template-columns:minmax(0,3fr) minmax(0,6fr) minmax(48px,1fr)}#storyEdit .story-field-row{gap:6px}}
+
+/* Story card actions sit immediately below the graph. */
+#storyCardToolbar{margin:12px 0 16px;min-width:0}
+#storyCardCounts{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;font-size:14px;color:#526174;margin-bottom:6px}
+#storyCardActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#storyCardActions button{margin:0}
