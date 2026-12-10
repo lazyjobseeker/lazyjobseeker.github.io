@@ -84,6 +84,60 @@ const manuscriptHeading=document.createElement('span');manuscriptHeading.classNa
 const manuscriptTitle=document.createElement('span');manuscriptTitle.textContent='Manuscript (Markdown)';
 for(const node of [...manuscriptLabel.childNodes])if(node.nodeType===3)node.remove();
 manuscriptHeading.append(manuscriptTitle,manuscriptCount);manuscriptLabel.insertBefore(manuscriptHeading,manuscriptField);
+const manuscriptFontKey='story-card-manuscript-font-v1';
+const manuscriptFonts=new Map([
+ ['monospace','monospace'],
+ ['sans-serif','system-ui, sans-serif'],
+ ['serif','serif'],
+ ['malgun','"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif'],
+ ['noto-sans','"Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif'],
+ ['noto-serif','"Noto Serif KR", "Noto Serif CJK KR", "Batang", serif'],
+ ['batang','"Batang", "AppleMyungjo", "Noto Serif CJK KR", serif'],
+ ['georgia','Georgia, "Batang", serif'],
+ ['arial','Arial, "Malgun Gothic", sans-serif'],
+ ['courier','"Courier New", monospace'],
+ ['custom','']
+]);
+const manuscriptFontNames={monospace:'Monospace (default)','sans-serif':'System sans-serif',serif:'System serif',malgun:'Malgun Gothic / 맑은 고딕','noto-sans':'Noto Sans KR','noto-serif':'Noto Serif KR',batang:'Batang / 바탕',georgia:'Georgia',arial:'Arial',courier:'Courier New',custom:'Custom installed font'};
+const defaultManuscriptFont={face:'monospace',size:16,custom:''};
+function sanitizeManuscriptFont(value){
+ const face=manuscriptFonts.has(value?.face)?value.face:defaultManuscriptFont.face;
+ const size=typeof value?.size==='number'&&Number.isFinite(value.size)?Math.max(10,Math.min(32,Math.round(value.size))):16;
+ const custom=typeof value?.custom==='string'?value.custom.trim().slice(0,120).replace(/["\\;{}\r\n]/g,''):'';
+ return {face,size,custom};
+}
+function loadManuscriptFont(){try{return sanitizeManuscriptFont(JSON.parse(localStorage.getItem(manuscriptFontKey)))}catch{return {...defaultManuscriptFont}}}
+let manuscriptFont=loadManuscriptFont();
+const manuscriptFontButton=document.createElement('button');manuscriptFontButton.type='button';manuscriptFontButton.textContent='Font ⚙';manuscriptFontButton.setAttribute('aria-haspopup','dialog');manuscriptHeading.append(manuscriptFontButton);
+const manuscriptFontDialog=document.createElement('dialog');manuscriptFontDialog.setAttribute('aria-label','Manuscript font settings');$('storyEdit').append(manuscriptFontDialog);
+const fontTitle=document.createElement('h3');fontTitle.textContent='Manuscript font';
+const fontLabel=document.createElement('label');fontLabel.textContent='Font face';
+const fontSelect=document.createElement('select');for(const [key,title] of Object.entries(manuscriptFontNames))fontSelect.add(new Option(title,key));fontLabel.append(fontSelect);
+const customLabel=document.createElement('label');customLabel.textContent='Installed font name';const customInput=document.createElement('input');customInput.type='text';customInput.maxLength=120;customInput.placeholder='e.g. Nanum Myeongjo';customLabel.append(customInput);
+const fontSizeLabel=document.createElement('label');const fontSizeValue=document.createElement('span');const fontSizeSlider=document.createElement('input');fontSizeSlider.type='range';fontSizeSlider.min='10';fontSizeSlider.max='32';fontSizeSlider.step='1';fontSizeLabel.append('Font size — ',fontSizeValue,fontSizeSlider);
+const fontPreview=document.createElement('div');fontPreview.textContent='모래바람이 쇳가루처럼 뺨을 때렸다.\nThe wind swept across the desert.';fontPreview.style.whiteSpace='pre-wrap';fontPreview.style.padding='12px';fontPreview.style.border='1px solid #aab2bf';fontPreview.style.borderRadius='6px';
+const fontHint=document.createElement('p');fontHint.textContent='Uses fonts available on this device. No external font downloads.';
+const fontStatus=document.createElement('p');fontStatus.setAttribute('role','status');
+const fontReset=document.createElement('button');fontReset.type='button';fontReset.textContent='Reset to default';
+const fontDone=document.createElement('button');fontDone.type='button';fontDone.textContent='Done';
+manuscriptFontDialog.append(fontTitle,fontLabel,customLabel,fontSizeLabel,fontPreview,fontHint,fontStatus,fontReset,fontDone);
+manuscriptFontDialog.addEventListener('input',e=>e.stopPropagation());manuscriptFontDialog.addEventListener('change',e=>e.stopPropagation());
+function applyManuscriptFont(save=true){
+ manuscriptFont=sanitizeManuscriptFont(manuscriptFont);
+ const {face,size,custom}=manuscriptFont;
+ const family=face==='custom'?(custom?'"'+custom+'", monospace':'monospace'):manuscriptFonts.get(face);
+ for(const el of [manuscriptField,fontPreview]){el.style.fontFamily=family;el.style.fontSize=size+'px'}
+ fontSelect.value=face;customLabel.hidden=face!=='custom';if(document.activeElement!==customInput)customInput.value=custom;fontSizeSlider.value=String(size);fontSizeValue.textContent=size+' px';
+ if(save){try{localStorage.setItem(manuscriptFontKey,JSON.stringify(manuscriptFont));fontStatus.textContent='Saved in this browser.'}catch{fontStatus.textContent='Browser storage unavailable. Settings apply for this session only.'}}
+}
+fontSelect.onchange=()=>{manuscriptFont.face=fontSelect.value;applyManuscriptFont()};
+customInput.oninput=()=>{manuscriptFont.custom=customInput.value;applyManuscriptFont()};
+fontSizeSlider.oninput=()=>{manuscriptFont.size=Number(fontSizeSlider.value);applyManuscriptFont()};
+fontReset.onclick=()=>{manuscriptFont={...defaultManuscriptFont};applyManuscriptFont()};
+fontDone.onclick=()=>manuscriptFontDialog.close();
+manuscriptFontDialog.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target!==fontReset&&e.target!==fontDone){e.preventDefault()}});
+manuscriptFontButton.onclick=()=>{if(busy)return;applyManuscriptFont(false);manuscriptFontDialog.showModal()};
+applyManuscriptFont(false);
 const countChars=value=>Array.from(value.replace(/\s/gu,'')).length;
 const charText=value=>countChars(value).toLocaleString()+' chars (no spaces)';
 function updateManuscriptCount(){manuscriptCount.textContent=charText(manuscriptField.value);if(current){const label=[...$('storyList').querySelectorAll('[data-card-id]')].find(el=>el.dataset.cardId===current.id);if(label)label.textContent=charText(manuscriptField.value)}}
@@ -97,7 +151,7 @@ const status=s=>{$('storyStatus').textContent=s};
 const path=id=>{if(!idPattern.test(id))throw Error('Invalid card ID');return '/contents/story-cards/'+id+'.json'};
 function active(){return Boolean(adminApi&&base)}
 export function clearStories(message=''){
-  if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
+  if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
 function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;renderTags();updateBatch();}
