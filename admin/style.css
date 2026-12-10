@@ -60,3 +60,43 @@
 .story-episode-segment:hover,.story-episode-segment:focus-visible{background:#e8eff6;outline:1px solid #8da8c0;outline-offset:2px}
 .story-episode-segment:hover::before,.story-episode-segment:focus-visible::before{content:attr(data-title);position:absolute;bottom:100%;left:0;z-index:5;white-space:normal;width:max-content;max-width:260px;padding:3px 8px;background:#334155;color:white;font:12px system-ui,sans-serif;border-radius:4px;pointer-events:none}
 .story-episode-empty{color:#64748b;font-style:italic}
+
+/* Admin-only theme. The public blog stylesheet is untouched. */
+.admin-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.admin-heading h1{margin-block:0.67em}
+#themeToggle{flex:0 0 auto}
+html[data-theme="dark"]{color-scheme:dark;--admin-bg:#11151c;--admin-panel:#1b222d;--admin-raised:#242e3b;--admin-input:#141b24;--admin-border:#46566b;--admin-text:#e3e9f2;--admin-muted:#a8b5c7;--admin-accent:#8dc2ff}
+html[data-theme="dark"] body{background:var(--admin-bg);color:var(--admin-text)}
+html[data-theme="dark"] section,html[data-theme="dark"] dialog{background:var(--admin-panel);color:var(--admin-text);border-color:var(--admin-border)}
+html[data-theme="dark"] input:not([type=checkbox]),html[data-theme="dark"] textarea,html[data-theme="dark"] select{background:var(--admin-input);color:var(--admin-text);border-color:var(--admin-border)}
+html[data-theme="dark"] input::placeholder,html[data-theme="dark"] textarea::placeholder{color:var(--admin-muted)}
+html[data-theme="dark"] button{background:var(--admin-raised);color:var(--admin-text);border-color:var(--admin-border)}
+html[data-theme="dark"] button:hover:not(:disabled){filter:brightness(1.12)}
+html[data-theme="dark"] :focus-visible{outline:2px solid var(--admin-accent);outline-offset:2px}
+html[data-theme="dark"] a{color:var(--admin-accent)}
+html[data-theme="dark"] pre,html[data-theme="dark"] .result-snippet{background:var(--admin-input)}
+html[data-theme="dark"] fieldset,html[data-theme="dark"] .save-panel,html[data-theme="dark"] .editor-toolbar,html[data-theme="dark"] .stats-card,html[data-theme="dark"] .social-card{border-color:var(--admin-border)}
+html[data-theme="dark"] .search-result{background:var(--admin-panel);color:var(--admin-text)}
+html[data-theme="dark"] .result-open,html[data-theme="dark"] .editor-tabs button{background:transparent}
+html[data-theme="dark"] .editor-tabs button[aria-selected=true]{color:var(--admin-accent);border-bottom-color:var(--admin-accent)}
+html[data-theme="dark"] #selectedTags button{background:#28476a;color:#dbeafe}
+html[data-theme="dark"] .result-meta,html[data-theme="dark"] .result-snippet,html[data-theme="dark"] #tagHint,html[data-theme="dark"] #lastCommit,html[data-theme="dark"] .social-tags,html[data-theme="dark"] .social-char-count,html[data-theme="dark"] .editor-char-count,html[data-theme="dark"] #storyPanel small,html[data-theme="dark"] #storyCardCounts,html[data-theme="dark"] .stats-metrics small,html[data-theme="dark"] #statistics [role=status]{color:var(--admin-muted)}
+html[data-theme="dark"] #saveState[data-state=saved]{color:#86efac}
+html[data-theme="dark"] #saveState[data-state=unsaved]{color:#fcd34d}
+html[data-theme="dark"] .search-result mark{background:#785b22;color:#fff3c4}
+html[data-theme="dark"] .social-icon[data-state=published]{background:#166534;color:#dcfce7}
+html[data-theme="dark"] .social-icon[data-state=pending],html[data-theme="dark"] .social-icon[data-state=publishing]{background:#614715;color:#fde68a}
+html[data-theme="dark"] .social-icon[data-state=failed]{background:#642b35;color:#fecaca}
+html[data-theme="dark"] .social-icon[data-state=uncertain]{background:#743b22;color:#fed7aa}
+html[data-theme="dark"] .stats-card svg text{fill:var(--admin-muted)}
+html[data-theme="dark"] .stats-card svg line{stroke:var(--admin-border)}
+html[data-theme="dark"] .story-manuscript-reader{background:var(--admin-input);border-color:var(--admin-border)}
+html[data-theme="dark"] .story-episode-segment:hover,html[data-theme="dark"] .story-episode-segment:focus-visible{background:#263f58;outline-color:#7196bb}
+html[data-theme="dark"] .story-episode-segment:hover::before,html[data-theme="dark"] .story-episode-segment:focus-visible::before{background:#385778;color:#fff}
+html[data-theme="dark"] .story-episode-empty{color:var(--admin-muted)}
+html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) :is(.tg-frame,.tg-canvas,.tg-controls,.tg-frame:fullscreen,.tg-frame.tg-expanded){background:var(--admin-panel);color:var(--admin-text);border-color:var(--admin-border)}
+html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) :is(.tg-tools,.tg-footer){background:var(--admin-raised);color:var(--admin-text);border-color:var(--admin-border)}
+html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) :is(.tg-status,.tg-legend,.tg-card-date,.tg-card-count){color:var(--admin-muted)}
+html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) .tg-controls button{background:var(--admin-raised);color:var(--admin-text);border-color:var(--admin-border)}
+html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) .tg-legend i:nth-of-type(2){background:#7999b8}
+html[data-theme="dark"] dialog::backdrop{background:#0009}
