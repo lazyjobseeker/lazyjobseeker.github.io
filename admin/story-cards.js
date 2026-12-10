@@ -38,7 +38,6 @@ function validate(c,id){
   return c;
 }
 function formCard(){const c={version:1,id:current.id};for(const [key,id] of Object.entries(fields))c[key]=['order','targetEpisodes'].includes(key)?Number($(id).value):$(id).value;return c}
-function discard(){return !current||JSON.stringify(formCard())===baseline||window.confirm('Discard unstaged edits to this card?')}
 function dirtyCard(){return !!current&&JSON.stringify(formCard())!==baseline}
 function updateBatch(){batchCount.textContent=pending.size+' staged card(s)'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!pending.size&&!dirtyCard());batchDiscard.disabled=busy||(!pending.size&&!dirtyCard());$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha)}
 function stage(){if(!current)return;if(!$('storyEdit').reportValidity())throw Error('Complete required card fields');const c=validate(formCard(),current.id);const original=originals.get(c.id);if(original&&JSON.stringify(c)===JSON.stringify(original.card)){pending.delete(c.id)}else{pending.set(c.id,{card:c,sha:current.sha})}baseline=JSON.stringify(c);cards=cards.filter(x=>x.id!==c.id);cards.push(c);render();updateBatch();status(pending.size+' card(s) staged locally; not committed')}
@@ -90,6 +89,7 @@ batchCommit.onclick=()=>run(async()=>{
   pending.clear();render();updateBatch();status('Private commit: '+commit.sha+' · '+entries.length+' cards');
 });
 batchDiscard.onclick=()=>run(async()=>{if(!window.confirm('Discard all staged and unstaged Story Card changes?'))return;pending.clear();current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent='';await refresh()});
+$('logout').addEventListener('click',e=>{if((pending.size||dirtyCard())&&!window.confirm('Log out and discard all uncommitted Story Card drafts?')){e.preventDefault();e.stopImmediatePropagation()}},true);
 window.addEventListener('pagehide',()=>clearStories());window.addEventListener('pageshow',e=>{if(e.persisted)clearStories()});window.addEventListener('beforeunload',e=>{if(pending.size||dirtyCard()){e.preventDefault();e.returnValue=''}});
 
 const graphRoot=$('story-graph-ui'),canvas=graphRoot.querySelector('.tg-canvas'),frame=graphRoot.querySelector('.tg-frame'),graphStatus=graphRoot.querySelector('.tg-status');
