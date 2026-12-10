@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const API='https://api.github.com/repos/lazyjobseeker/';
 const TYPES=['chapter','sequence','episode','character','worldbuilding','foreshadowing'];
 const PHASES=['brainstorming','outlined','drafting','revising','complete'];
-const fields={story:'storyProject',title:'storyTitle',type:'storyType',parent:'storyParent',order:'storyOrder',status:'storyPhase',tags:'storyTags',targetEpisodes:'storyTarget',initial:'storyInitial',event:'storyEvent',final:'storyFinal',notes:'storyNotes',manuscript:'storyManuscript'};
+const fields={story:'storyProject',title:'storyTitle',type:'storyType',parent:'storyParent',order:'storyOrder',status:'storyPhase',tags:'storyTags',targetEpisodes:'storyTarget',notes:'storyNotes',manuscript:'storyManuscript'};
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 let adminApi=null,base=null,branch=null,repoId=null,epoch=0,busy=false,cards=[],current=null,baseline=null;
 const pending=new Map(), originals=new Map();
@@ -111,11 +111,12 @@ async function verify(){const r=await request();if(r.private!==true||r.visibilit
 const ref=()=>'?ref='+encodeURIComponent(branch);
 function decode(f){if(f.encoding!=='base64')throw Error('Unsupported file encoding');return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(f.content.replace(/\s/g,'')),c=>c.charCodeAt(0)))}
 function encode(s){const bytes=new TextEncoder().encode(s);if(bytes.length>700000)throw Error('Card too large (700 KB limit)');let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary)}
+function normalizeLegacyCard(c){const parts=['initial','event','final'].map(k=>typeof c[k]==='string'?c[k].trim():'').filter(Boolean);if(parts.length)c.notes=[c.notes,...parts].filter(Boolean).join('\n\n');for(const k of ['initial','event','final'])delete c[k];return c}
 function validate(c,id){
   if(!c||c.version!==1||c.id!==id||!idPattern.test(id)||!TYPES.includes(c.type)||!PHASES.includes(c.status))throw Error('Invalid story card: '+id);
-  for(const k of ['story','title','parent','tags','initial','event','final','notes','manuscript'])if(typeof c[k]!=='string')throw Error('Invalid field '+k);
+  for(const k of ['story','title','parent','tags','notes','manuscript'])if(typeof c[k]!=='string')throw Error('Invalid field '+k);
   if(!c.story.trim()||!c.title.trim()||c.story.length>120||c.title.length>200||!Number.isSafeInteger(c.order)||c.order<0||c.order>100000||!Number.isSafeInteger(c.targetEpisodes)||c.targetEpisodes<0||c.targetEpisodes>10000||c.parent&&!idPattern.test(c.parent))throw Error('Invalid card metadata');
-  return c;
+  return normalizeLegacyCard(c);
 }
 function formCard(){const c={version:1,id:current.id};for(const [key,id] of Object.entries(fields))c[key]=['order','targetEpisodes'].includes(key)?Number($(id).value):$(id).value;return c}
 function dirtyCard(){return !!current&&JSON.stringify(formCard())!==baseline}
@@ -137,7 +138,7 @@ async function loadRepository(api){
 export function showStories(api){if(!adminApi){adminApi=api;loadRepository(api)}else{syncGraph();cy?.resize()}}
 $('storyLoad').onclick=()=>{if(adminApi)loadRepository(adminApi)};
 $('storyRefresh').onclick=()=>run(async()=>{if((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and refresh?'))return;pending.clear();try{await refresh()}catch(err){const api=adminApi;clearStories('Card loading refused: '+err.message);adminApi=api;return}current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent=''});
-$('storyNew').onclick=()=>{if(!active()||busy)return;try{leaveCard()}catch(err){status(err.message);return}const c={version:1,id:crypto.randomUUID(),story:'',title:'',type:'sequence',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:4,initial:'',event:'',final:'',notes:'',manuscript:''};openCard(c);$('storyTitle').focus()};
+$('storyNew').onclick=()=>{if(!active()||busy)return;try{leaveCard()}catch(err){status(err.message);return}const c={version:1,id:crypto.randomUUID(),story:'',title:'',type:'sequence',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:4,notes:'',manuscript:''};openCard(c);$('storyTitle').focus()};
 $('storySearch').oninput=render;$('storyFilter').onchange=render;
 $('storyType').onchange=()=>parentOptions();$('storyProject').oninput=()=>parentOptions($('storyParent').value);
 $('storyEdit').addEventListener('input',updateBatch);
