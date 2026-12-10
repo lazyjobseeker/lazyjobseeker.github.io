@@ -148,18 +148,48 @@ manuscriptFontButton.onclick=()=>{if(busy)return;applyManuscriptFont(false);manu
 applyManuscriptFont(false);
 const countChars=value=>Array.from(value.replace(/\s/gu,'')).length;
 const charText=value=>countChars(value).toLocaleString()+' chars (no spaces)';
-const manuscriptGoal=1000000;
+const manuscriptGoal=1000000, dailyGoal=5000;
+let dailyBaseline=null,dailyDay='',dailyLoading=false,dailyError=false,dailyTimer=null;
+function localMidnight(){const d=new Date();d.setHours(0,0,0,0);return d}
+function storyTotals(all){const totals=new Map();for(const c of all){const story=c.story.trim()||'Unassigned';totals.set(story,(totals.get(story)||0)+countChars(c.manuscript))}return totals}
+function resetDaily(){clearTimeout(dailyTimer);dailyTimer=null;dailyBaseline=null;dailyDay='';dailyLoading=false;dailyError=false}
+function scheduleDaily(){clearTimeout(dailyTimer);const next=localMidnight();next.setDate(next.getDate()+1);dailyTimer=setTimeout(()=>{if(active()&&!$('storyWorkspace').hidden)ensureDaily(true)},Math.max(1000,next-Date.now()+100))}
+async function ensureDaily(force=false){
+  if(!active()||$('storyWorkspace').hidden||dailyLoading)return;
+  const day=localMidnight().toISOString();
+  if(!force&&dailyDay===day)return;
+  const e=epoch;dailyDay=day;dailyBaseline=null;dailyError=false;dailyLoading=true;updateStoryProgress(effectiveCards());
+  try{
+    await verify();
+    const commits=await request('/commits?sha='+encodeURIComponent(branch)+'&until='+encodeURIComponent(new Date(Date.parse(day)-1).toISOString())+'&per_page=1');
+    if(!Array.isArray(commits))throw Error('Invalid history');
+    const totals=new Map();
+    if(commits.length){
+      const query='?ref='+encodeURIComponent(commits[0].sha);
+      const root=await request('/contents'+query);
+      if(!Array.isArray(root))throw Error('Invalid historical root');
+      if(root.some(f=>f.name==='story-cards')){
+        const files=await request('/contents/story-cards'+query);
+        if(!Array.isArray(files)||files.length>=1000)throw Error('Historical card listing incomplete');
+        const entries=files.filter(f=>f.type==='file'&&f.name.endsWith('.json'));
+        const bySha=new Map([...originals.values()].map(o=>[o.sha,o.card]));
+        for(let i=0;i<entries.length;i+=6){
+          const batch=await Promise.all(entries.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const cached=bySha.get(f.sha);if(cached?.id===id)return cached;const data=await request(path(id)+query);return validate(JSON.parse(decode(data)),id)}));
+          for(const [story,n] of storyTotals(batch))totals.set(story,(totals.get(story)||0)+n);
+        }
+      }
+    }
+    if(e===epoch)dailyBaseline=totals;
+  }catch(err){if(e===epoch)dailyError=true}
+  finally{if(e===epoch){dailyLoading=false;if(localMidnight().toISOString()!==day){ensureDaily(true)}else{updateStoryProgress(effectiveCards());scheduleDaily()}}}
+}
 const storyProgress=document.createElement('section');
 storyProgress.id='storyManuscriptProgress';
 storyProgress.setAttribute('aria-label','Manuscript progress by story');
 storyProgress.style.margin='12px 0';
 $('story-graph-ui').after(storyProgress);
 function updateStoryProgress(all){
-  const totals=new Map();
-  for(const c of all){
-    const story=c.story.trim()||'Unassigned';
-    totals.set(story,(totals.get(story)||0)+countChars(c.manuscript));
-  }
+  const totals=storyTotals(all);
   storyProgress.replaceChildren();
   storyProgress.hidden=!totals.size;
   for(const [story,total] of [...totals].sort((a,b)=>a[0].localeCompare(b[0]))){
@@ -174,7 +204,16 @@ function updateStoryProgress(all){
     bar.style.width='100%';bar.style.height='12px';bar.style.display='block';
     bar.setAttribute('aria-label',story+' manuscript progress');
     bar.setAttribute('aria-valuetext',detail.textContent);
-    label.append(name,detail);row.append(label,bar);storyProgress.append(row);
+    label.append(name,detail);row.append(label,bar);
+    const dailyLabel=document.createElement('div');dailyLabel.style.display='flex';dailyLabel.style.justifyContent='space-between';dailyLabel.style.flexWrap='wrap';dailyLabel.style.gap='4px';dailyLabel.style.marginTop='5px';dailyLabel.style.fontSize='0.9em';
+    const dailyName=document.createElement('span');dailyName.textContent='Daily Progress';
+    const dailyDetail=document.createElement('span');dailyLabel.append(dailyName,dailyDetail);row.append(dailyLabel);
+    if(dailyBaseline!==null&&dailyDay===localMidnight().toISOString()){
+      const delta=total-(dailyBaseline.get(story)||0);
+      dailyDetail.textContent=delta.toLocaleString()+' / '+dailyGoal.toLocaleString()+' chars · '+(100*delta/dailyGoal).toFixed(2)+'%';
+      const dailyBar=document.createElement('progress');dailyBar.max=dailyGoal;dailyBar.value=Math.max(0,Math.min(delta,dailyGoal));dailyBar.style.width='100%';dailyBar.style.height='10px';dailyBar.style.display='block';dailyBar.setAttribute('aria-label',story+' daily manuscript progress');dailyBar.setAttribute('aria-valuetext',dailyDetail.textContent);row.append(dailyBar);
+    }else{dailyDetail.textContent=dailyError?'Unavailable — refresh to retry':'Loading midnight baseline…'}
+    storyProgress.append(row);
   }
 }
 function updateManuscriptCount(){const all=effectiveCards();updateStoryProgress(all);manuscriptCount.textContent=charText(current?displayedManuscript(formCard(),all):'');const byId=new Map(all.map(c=>[c.id,c]));for(const label of $('storyList').querySelectorAll('[data-card-id]')){const c=byId.get(label.dataset.cardId);if(c)label.textContent=charText(displayedManuscript(c,all))}}
@@ -188,7 +227,7 @@ const status=s=>{$('storyStatus').textContent=s};
 const path=id=>{if(!idPattern.test(id))throw Error('Invalid card ID');return '/contents/story-cards/'+id+'.json'};
 function active(){return Boolean(adminApi&&base)}
 export function clearStories(message=''){
-  if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
+  resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
 function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;renderTags();updateBatch();}
@@ -217,7 +256,7 @@ function leaveCard(){if(dirtyCard())stage();return true}
 function parentOptions(selected=''){const root=$('storyParent');root.replaceChildren(new Option('Unassigned / root',''));const type=$('storyType').value,project=$('storyProject').value;const expected=type==='sequence'?['chapter']:type==='episode'?['chapter','sequence']:[];if(expected.length)for(const c of cards.filter(c=>expected.includes(c.type)&&c.story===project&&c.id!==current?.id))root.add(new Option(c.title,c.id));if(selected&&!Array.from(root.options).some(o=>o.value===selected)){const opt=new Option('Invalid or missing parent',selected);root.add(opt)}root.value=selected}
 function openCard(c,sha=null){current={id:c.id,sha};$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
 function render(){syncGraph();const q=$('storySearch').value.trim().toLowerCase(),type=$('storyFilter').value;const root=$('storyList');root.replaceChildren();$('storyMetrics').textContent= TYPES.map(t=>t+': '+cards.filter(c=>c.type===t).length).join(' · ')+' · '+cards.filter(c=>c.status==='complete').length+' complete';for(const c of [...cards].sort((a,b)=>a.story.localeCompare(b.story)||TYPES.indexOf(a.type)-TYPES.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title))){if(type&&type!==c.type||q&&!Object.values(c).join(' ').toLowerCase().includes(q)||!graphAllows(c.id))continue;const b=document.createElement('button');b.type='button';b.className='search-result';const title=document.createElement('span');title.className='result-title';title.textContent=c.title;const meta=document.createElement('span');meta.className='result-meta';meta.textContent=c.story+' · '+c.type+' · '+c.order+' · '+c.status+(pending.has(c.id)?' · STAGED':'');const length=document.createElement('span');length.className='result-meta';length.dataset.cardId=c.id;length.textContent=charText(displayedManuscript(c));b.append(title,meta,length);b.onclick=()=>editCard(c.id);root.append(b)}}
-async function refresh(){await verify();const root=await request('/contents'+ref());if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+ref()):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+ref());const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('')}
+async function refresh(){await verify();const root=await request('/contents'+ref());if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+ref()):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+ref());const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('');void ensureDaily(true)}
 async function loadRepository(api){
   if(busy||((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and reload repository?')))return;
   const name=$('storyRepo').value.trim();
@@ -226,7 +265,7 @@ async function loadRepository(api){
   base=API+encodeURIComponent(name);
   await run(async()=>{try{await refresh();$('storyWorkspace').hidden=false}catch(err){clearStories('Card loading refused: '+err.message+' — check Admin PAT repository and Contents permissions.');adminApi=api}});
 }
-export function showStories(api){if(!adminApi){adminApi=api;loadRepository(api)}else{syncGraph();cy?.resize()}}
+export function showStories(api){if(!adminApi){adminApi=api;loadRepository(api)}else{syncGraph();cy?.resize();void ensureDaily()}}
 $('storyLoad').onclick=()=>{if(adminApi)loadRepository(adminApi)};
 $('storyRefresh').onclick=()=>run(async()=>{if((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and refresh?'))return;pending.clear();try{await refresh()}catch(err){const api=adminApi;clearStories('Card loading refused: '+err.message);adminApi=api;return}current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent=''});
 $('storyNew').onclick=()=>{if(!active()||busy)return;try{leaveCard()}catch(err){status(err.message);return}const c={version:1,id:crypto.randomUUID(),story:'',title:'',type:'episode',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'',manuscript:''};openCard(c);$('storyTitle').focus()};
@@ -262,7 +301,7 @@ batchCommit.onclick=()=>run(async()=>{
 });
 batchDiscard.onclick=()=>run(async()=>{if(!window.confirm('Discard all staged and unstaged Story Card changes?'))return;pending.clear();current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent='';await refresh()});
 $('logout').addEventListener('click',e=>{if((pending.size||dirtyCard())&&!window.confirm('Log out and discard all uncommitted Story Card drafts?')){e.preventDefault();e.stopImmediatePropagation()}},true);
-window.addEventListener('pagehide',()=>clearStories());window.addEventListener('pageshow',e=>{if(e.persisted)clearStories()});window.addEventListener('beforeunload',e=>{if(pending.size||dirtyCard()){e.preventDefault();e.returnValue=''}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void ensureDaily()});window.addEventListener('pagehide',()=>clearStories());window.addEventListener('pageshow',e=>{if(e.persisted)clearStories()});window.addEventListener('beforeunload',e=>{if(pending.size||dirtyCard()){e.preventDefault();e.returnValue=''}});
 
 const graphRoot=$('story-graph-ui'),canvas=graphRoot.querySelector('.tg-canvas'),frame=graphRoot.querySelector('.tg-frame'),graphStatus=graphRoot.querySelector('.tg-status');
 // Update canvas colors without rebuilding the graph or changing its viewport.
