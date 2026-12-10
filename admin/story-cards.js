@@ -28,7 +28,39 @@ function uniqueStoryTags(values){const found=new Map();for(const t of values){co
 function tagCatalog(){const map=new Map();for(const c of cards)for(const t of uniqueStoryTags(tagParts(c.tags))){const k=tagKey(t);if(!map.has(k))map.set(k,{tag:t,count:0});map.get(k).count++}if(current)for(const t of tagParts(tagField.value)){const k=tagKey(t);if(!map.has(k))map.set(k,{tag:t,count:0})}return map}
 function tagDistance(a,b){const x=Array.from(a),y=Array.from(b);let prev=Array.from({length:y.length+1},(_,i)=>i);for(let i=0;i<x.length;i++){const row=[i+1];for(let j=0;j<y.length;j++)row.push(Math.min(row[j]+1,prev[j+1]+1,prev[j]+(x[i]===y[j]?0:1)));prev=row}return prev[y.length]}
 function tagMatches(a,b){const x=tagKey(a).replace(/[\s_\-]/gu,''),y=tagKey(b).replace(/[\s_\-]/gu,'');return !!x&&!!y&&(x.includes(y)||y.includes(x)||tagDistance(x,y)<=(Math.max(x.length,y.length)>=5?2:1))}
-function tagButton(label,action){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=busy;b.onclick=()=>{if(!busy)action()};return b}
+const tagSizeKey='story-card-tag-size-v1';
+const defaultTagSize={font:16,x:14,y:9};
+const tagSizeLimits={font:[10,22],x:[2,24],y:[1,16]};
+function sanitizeTagSize(value){const result={...defaultTagSize};for(const [key,[min,max]] of Object.entries(tagSizeLimits)){const n=value?.[key];if(typeof n==='number'&&Number.isFinite(n))result[key]=Math.max(min,Math.min(max,Math.round(n)))}return result}
+function loadTagSize(){try{return sanitizeTagSize(JSON.parse(localStorage.getItem(tagSizeKey)))}catch{return {...defaultTagSize}}}
+let tagSize=loadTagSize();
+const tagSizeOpen=document.createElement('button');tagSizeOpen.type='button';tagSizeOpen.textContent='Tag size ⚙';tagSizeOpen.setAttribute('aria-haspopup','dialog');tagLegend.append(' ',tagSizeOpen);
+const tagSizeDialog=document.createElement('dialog');tagSizeDialog.setAttribute('aria-label','Tag button size settings');tagPicker.append(tagSizeDialog);
+const tagSizeHeading=document.createElement('h3');tagSizeHeading.textContent='Tag button size';tagSizeDialog.append(tagSizeHeading);
+const tagSizeControls={};
+for(const [key,title] of Object.entries({font:'Font size',x:'Horizontal padding',y:'Vertical padding'})){
+ const label=document.createElement('label'),readout=document.createElement('span'),input=document.createElement('input');
+ input.type='range';input.min=tagSizeLimits[key][0];input.max=tagSizeLimits[key][1];input.step='1';input.setAttribute('aria-label',title);
+ label.append(title+' — ',readout,input);tagSizeDialog.append(label);tagSizeControls[key]={input,readout};
+ input.addEventListener('input',()=>{tagSize={...tagSize,[key]:Number(input.value)};applyTagSize()});
+}
+const tagSizePreview=document.createElement('div');tagSizePreview.className='tag-list';
+for(const title of ['Example tag ×','+ Another tag (3)']){const b=document.createElement('button');b.type='button';b.textContent=title;b.tabIndex=-1;tagSizePreview.append(b)}
+const tagSizeStatus=document.createElement('p');tagSizeStatus.setAttribute('role','status');
+const tagSizeReset=document.createElement('button');tagSizeReset.type='button';tagSizeReset.textContent='Reset to default';
+const tagSizeClose=document.createElement('button');tagSizeClose.type='button';tagSizeClose.textContent='Done';
+tagSizeDialog.append(tagSizePreview,tagSizeStatus,tagSizeReset,tagSizeClose);
+function styleTagButton(b){b.style.fontSize=tagSize.font+'px';b.style.padding=tagSize.y+'px '+tagSize.x+'px';return b}
+function applyTagSize(save=true){
+ for(const [key,{input,readout}] of Object.entries(tagSizeControls)){input.value=String(tagSize[key]);readout.textContent=tagSize[key]+' px'}
+ for(const root of [tagSelected,tagAvailable,tagSizePreview])for(const b of root.querySelectorAll('button'))styleTagButton(b);
+ if(save){try{localStorage.setItem(tagSizeKey,JSON.stringify(tagSize));tagSizeStatus.textContent='Saved in this browser.'}catch{tagSizeStatus.textContent='Browser storage unavailable. Settings apply for this session only.'}}
+}
+tagSizeOpen.onclick=()=>{if(busy)return;applyTagSize(false);tagSizeDialog.showModal()};
+tagSizeReset.onclick=()=>{tagSize={...defaultTagSize};applyTagSize()};
+tagSizeClose.onclick=()=>tagSizeDialog.close();
+applyTagSize(false);
+function tagButton(label,action){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=busy;b.onclick=()=>{if(!busy)action()};return styleTagButton(b)}
 function setTags(values){tagField.value=uniqueStoryTags(values).join(', ');renderTags();updateBatch()}
 function addTag(t){const known=tagCatalog().get(tagKey(t));if(!known)return;tagSearch.value='';setTags([...tagParts(tagField.value),known.tag])}
 function renderTags(){const catalog=tagCatalog(),selected=uniqueStoryTags(tagParts(tagField.value)),keys=new Set(selected.map(tagKey)),q=tagSearch.value.trim();tagSelected.replaceChildren(...selected.map(t=>tagButton(t+' ×',()=>setTags(tagParts(tagField.value).filter(x=>tagKey(x)!==tagKey(t))))));const all=[...catalog.values()].sort((a,b)=>a.tag.localeCompare(b.tag));const available=all.filter(x=>!keys.has(tagKey(x.tag)));const matches=available.filter(x=>!q||tagMatches(q,x.tag));tagAvailable.replaceChildren(...matches.map(x=>tagButton('+ '+x.tag+' ('+x.count+')',()=>addTag(x.tag))));tagSuggestions.replaceChildren(new Option('Select similar existing tag…',''),...matches.map(x=>new Option(x.tag,x.tag)));tagSuggestions.hidden=!q||!matches.length;tagCreate.hidden=!q||catalog.has(tagKey(q))||q.includes(',');tagCreate.textContent='Force create new tag: '+q;tagCreate.disabled=busy;tagHint.textContent=q?(catalog.has(tagKey(q))?'Exact tag already exists. Select it instead.':matches.length?'Similar tags exist; prefer an existing tag.':'No similar tags found.'):'Select existing tags or search to explicitly create a new tag.';const old=tagManageSelect.value;tagManageSelect.replaceChildren(new Option('Select tag to rename…',''),...all.map(x=>new Option(x.tag+' ('+x.count+' cards)',x.tag)));tagManageSelect.value=all.some(x=>x.tag===old)?old:'';tagRename.disabled=busy||!tagManageSelect.value;tagSearch.disabled=busy;tagSuggestions.disabled=busy;tagManageSelect.disabled=busy}
@@ -65,7 +97,7 @@ const status=s=>{$('storyStatus').textContent=s};
 const path=id=>{if(!idPattern.test(id))throw Error('Invalid card ID');return '/contents/story-cards/'+id+'.json'};
 function active(){return Boolean(adminApi&&base)}
 export function clearStories(message=''){
-  clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
+  if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
 function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;renderTags();updateBatch();}
