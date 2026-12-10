@@ -100,3 +100,6 @@ html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) :is(.tg-status,.
 html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) .tg-controls button{background:var(--admin-raised);color:var(--admin-text);border-color:var(--admin-border)}
 html[data-theme="dark"] :is(#thoughts-graph-ui,#story-graph-ui) .tg-legend i:nth-of-type(2){background:#7999b8}
 html[data-theme="dark"] dialog::backdrop{background:#0009}
+
+/* Seed uses the existing editor, without story/hierarchy fields. */
+#storyEdit.seed-editor .story-fields-title,#storyEdit.seed-editor .story-fields-hierarchy{grid-template-columns:minmax(0,1fr)}
