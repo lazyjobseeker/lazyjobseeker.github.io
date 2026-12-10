@@ -37,3 +37,12 @@
 /* Story card list / editor: 1:2 on desktop, stacked on mobile. */
 #storyPanel .columns{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
 @media(max-width:650px){#storyPanel .columns{grid-template-columns:minmax(0,1fr)}}
+
+/* Story card editor: independent field rows within the right-hand pane. */
+#storyEdit .story-field-row{display:grid;gap:8px;align-items:end;margin:12px 0;min-width:0}
+#storyEdit .story-field-row>label{margin:0;min-width:0}
+#storyEdit .story-field-row input,#storyEdit .story-field-row select{min-width:0;width:100%}
+#storyEdit .story-fields-title,#storyEdit .story-fields-status{grid-template-columns:minmax(0,3fr) minmax(0,7fr)}
+#storyEdit .story-fields-hierarchy{grid-template-columns:minmax(0,3fr) minmax(0,6fr) minmax(0,1fr)}
+#storyEdit .story-fields-hierarchy #storyOrder{padding-inline:3px}
+@media(max-width:480px){#storyEdit .story-fields-hierarchy{grid-template-columns:minmax(0,3fr) minmax(0,6fr) minmax(48px,1fr)}#storyEdit .story-field-row{gap:6px}}
