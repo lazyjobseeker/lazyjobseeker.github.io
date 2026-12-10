@@ -148,7 +148,36 @@ manuscriptFontButton.onclick=()=>{if(busy)return;applyManuscriptFont(false);manu
 applyManuscriptFont(false);
 const countChars=value=>Array.from(value.replace(/\s/gu,'')).length;
 const charText=value=>countChars(value).toLocaleString()+' chars (no spaces)';
-function updateManuscriptCount(){const all=effectiveCards();manuscriptCount.textContent=charText(current?displayedManuscript(formCard(),all):'');const byId=new Map(all.map(c=>[c.id,c]));for(const label of $('storyList').querySelectorAll('[data-card-id]')){const c=byId.get(label.dataset.cardId);if(c)label.textContent=charText(displayedManuscript(c,all))}}
+const manuscriptGoal=1000000;
+const storyProgress=document.createElement('section');
+storyProgress.id='storyManuscriptProgress';
+storyProgress.setAttribute('aria-label','Manuscript progress by story');
+storyProgress.style.margin='12px 0';
+$('story-graph-ui').after(storyProgress);
+function updateStoryProgress(all){
+  const totals=new Map();
+  for(const c of all){
+    const story=c.story.trim()||'Unassigned';
+    totals.set(story,(totals.get(story)||0)+countChars(c.manuscript));
+  }
+  storyProgress.replaceChildren();
+  storyProgress.hidden=!totals.size;
+  for(const [story,total] of [...totals].sort((a,b)=>a[0].localeCompare(b[0]))){
+    const row=document.createElement('div');row.style.margin='8px 0';
+    const label=document.createElement('div');
+    label.style.display='flex';label.style.justifyContent='space-between';label.style.flexWrap='wrap';label.style.gap='4px';
+    const name=document.createElement('strong');name.textContent=story;
+    const detail=document.createElement('span');
+    detail.textContent=total.toLocaleString()+' / '+manuscriptGoal.toLocaleString()+' chars · '+(100*total/manuscriptGoal).toFixed(2)+'%';
+    const bar=document.createElement('progress');
+    bar.max=manuscriptGoal;bar.value=Math.min(total,manuscriptGoal);
+    bar.style.width='100%';bar.style.height='12px';bar.style.display='block';
+    bar.setAttribute('aria-label',story+' manuscript progress');
+    bar.setAttribute('aria-valuetext',detail.textContent);
+    label.append(name,detail);row.append(label,bar);storyProgress.append(row);
+  }
+}
+function updateManuscriptCount(){const all=effectiveCards();updateStoryProgress(all);manuscriptCount.textContent=charText(current?displayedManuscript(formCard(),all):'');const byId=new Map(all.map(c=>[c.id,c]));for(const label of $('storyList').querySelectorAll('[data-card-id]')){const c=byId.get(label.dataset.cardId);if(c)label.textContent=charText(displayedManuscript(c,all))}}
 const batchBar=$('storyCardActions');
 const batchCount=$('storyStagedCount'),loadedCount=$('storyLoadedCount');
 const batchCommit=document.createElement('button');batchCommit.type='button';batchCommit.textContent='Review & commit all';
