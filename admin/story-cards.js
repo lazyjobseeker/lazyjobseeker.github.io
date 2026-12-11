@@ -169,8 +169,14 @@ manuscriptFontButton.onclick=()=>{if(busy)return;applyManuscriptFont(false);font
 seedFontButton.onclick=()=>{if(busy)return;applyManuscriptFont(false);fontTitle.textContent='Seed notes font';manuscriptFontDialog.showModal()};
 applyManuscriptFont(false);
 const countChars=value=>Array.from(value).length;
-const charText=value=>countChars(value).toLocaleString()+' chars (incl. spaces)';
+const charText=value=>countChars(value).toLocaleString()+' chars';
 const manuscriptGoal=1000000, dailyGoal=5000;
+const bufferStartDate='2026-12-10';
+function bufferStart(){const [y,m,d]=bufferStartDate.split('-').map(Number);return new Date(y,m-1,d)}
+function calendarDay(d){return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000}
+function bufferDays(day){return Math.max(0,calendarDay(day)-calendarDay(bufferStart()))}
+function writingBuffer(total,baseline,day){return total-baseline-dailyGoal*bufferDays(day)}
+function bufferScale(value){return Math.max(dailyGoal*2,Math.ceil(Math.max(0,value)/dailyGoal)*dailyGoal)}
 let dailyBaseline=null,dailyDay='',dailyLoading=false,dailyError=false,dailyTimer=null;
 function localMidnight(){const d=new Date();d.setHours(0,0,0,0);return d}
 function storyTotals(all){const totals=new Map();for(const c of all){if(isSeed(c))continue;const story=c.story.trim()||'Unassigned';totals.set(story,(totals.get(story)||0)+countChars(c.manuscript))}return totals}
@@ -183,7 +189,7 @@ async function ensureDaily(force=false){
   const e=epoch;dailyDay=day;dailyBaseline=null;dailyError=false;dailyLoading=true;updateStoryProgress(effectiveCards());
   try{
     await verify();
-    const commits=await request('/commits?sha='+encodeURIComponent(branch)+'&until='+encodeURIComponent(new Date(Date.parse(day)-1).toISOString())+'&per_page=1');
+    const commits=await request('/commits?sha='+encodeURIComponent(branch)+'&until='+encodeURIComponent(new Date(bufferStart().getTime()-1).toISOString())+'&per_page=1');
     if(!Array.isArray(commits))throw Error('Invalid history');
     const totals=new Map();
     if(commits.length){
@@ -220,7 +226,7 @@ function updateStoryProgress(all){
     label.style.display='flex';label.style.justifyContent='space-between';label.style.flexWrap='wrap';label.style.gap='4px';
     const name=document.createElement('strong');name.textContent=story;
     const detail=document.createElement('span');
-    detail.textContent=total.toLocaleString()+' / '+manuscriptGoal.toLocaleString()+' chars (incl. spaces) · '+(100*total/manuscriptGoal).toFixed(2)+'%';
+    detail.textContent=total.toLocaleString()+' / '+manuscriptGoal.toLocaleString()+' chars · '+(100*total/manuscriptGoal).toFixed(2)+'%';
     const bar=document.createElement('progress');
     bar.max=manuscriptGoal;bar.value=Math.min(total,manuscriptGoal);
     bar.style.width='100%';bar.style.height='12px';bar.style.display='block';
@@ -228,13 +234,13 @@ function updateStoryProgress(all){
     bar.setAttribute('aria-valuetext',detail.textContent);
     label.append(name,detail);row.append(label,bar);
     const dailyLabel=document.createElement('div');dailyLabel.style.display='flex';dailyLabel.style.justifyContent='space-between';dailyLabel.style.flexWrap='wrap';dailyLabel.style.gap='4px';dailyLabel.style.marginTop='5px';dailyLabel.style.fontSize='0.9em';
-    const dailyName=document.createElement('span');dailyName.textContent='Daily Progress';
+    const dailyName=document.createElement('span');dailyName.textContent='Writing Buffer';
     const dailyDetail=document.createElement('span');dailyLabel.append(dailyName,dailyDetail);row.append(dailyLabel);
     if(dailyBaseline!==null&&dailyDay===localMidnight().toISOString()){
-      const delta=total-(dailyBaseline.get(story)||0);
-      dailyDetail.textContent=delta.toLocaleString()+' / '+dailyGoal.toLocaleString()+' chars (incl. spaces) · '+(100*delta/dailyGoal).toFixed(2)+'%';
-      const dailyBar=document.createElement('progress');dailyBar.max=dailyGoal;dailyBar.value=Math.max(0,Math.min(delta,dailyGoal));dailyBar.style.width='100%';dailyBar.style.height='10px';dailyBar.style.display='block';dailyBar.setAttribute('aria-label',story+' daily manuscript progress');dailyBar.setAttribute('aria-valuetext',dailyDetail.textContent);row.append(dailyBar);
-    }else{dailyDetail.textContent=dailyError?'Unavailable — refresh to retry':'Loading midnight baseline…'}
+      const delta=writingBuffer(total,dailyBaseline.get(story)||0,localMidnight());
+      dailyDetail.textContent=delta.toLocaleString()+' / '+dailyGoal.toLocaleString()+' chars · '+(100*delta/dailyGoal).toFixed(2)+'%';
+      const dailyBar=document.createElement('progress');dailyBar.max=bufferScale(delta);dailyBar.value=Math.max(0,delta);dailyBar.style.width='100%';dailyBar.style.height='10px';dailyBar.style.display='block';dailyBar.setAttribute('aria-label',story+' writing buffer');dailyBar.setAttribute('aria-valuetext',dailyDetail.textContent);const track=document.createElement('div');track.style.position='relative';track.append(dailyBar);const marker=document.createElement('span');marker.style.cssText='position:absolute;top:0;bottom:0;width:2px;background:currentColor;pointer-events:none';marker.style.left=(100*dailyGoal/dailyBar.max)+'%';marker.title='100% daily target';track.append(marker);row.append(track);const scale=document.createElement('div');scale.style.cssText='display:flex;justify-content:space-between;font-size:0.75em;opacity:.75';const zero=document.createElement('span');zero.textContent='0%';const max=document.createElement('span');max.textContent=(100*dailyBar.max/dailyGoal)+'%';scale.append(zero,max);row.append(scale);
+    }else{dailyDetail.textContent=dailyError?'Unavailable — refresh to retry':'Loading writing buffer baseline…'}
     storyProgress.append(row);
   }
 }
