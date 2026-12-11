@@ -96,6 +96,7 @@ for(const node of [...notesLabel.childNodes])if(node.nodeType===3)node.remove();
 notesHeading.append(notesTitle);notesLabel.insertBefore(notesHeading,notesField);
 const seedFontButton=document.createElement('button');seedFontButton.type='button';seedFontButton.textContent='Font ⚙';seedFontButton.setAttribute('aria-haspopup','dialog');seedFontButton.hidden=true;notesHeading.append(seedFontButton);
 const createEpisodeButton=document.createElement('button');createEpisodeButton.type='button';createEpisodeButton.textContent='Create Episode from Seed';createEpisodeButton.hidden=true;$('storySave').before(createEpisodeButton);
+const demoteEpisodeButton=document.createElement('button');demoteEpisodeButton.type='button';demoteEpisodeButton.textContent='Demote to Seed';demoteEpisodeButton.hidden=true;$('storySave').before(demoteEpisodeButton);
 function updateSeedEditor(){
  const seed=isSeed(current?formCard():null);
  $('storyEdit').classList.toggle('seed-editor',seed);
@@ -103,6 +104,7 @@ function updateSeedEditor(){
  $('storyPhase').closest('.story-fields-status').hidden=seed;
  manuscriptLabel.hidden=seed;notesField.rows=seed?12:notesDefaultRows;notesTitle.textContent=seed?'Notes (Markdown)':'Notes / key visual / foreshadowing';
  seedFontButton.hidden=!seed;createEpisodeButton.hidden=!seed;createEpisodeButton.disabled=busy||!seed;
+ const episode=!!current&&formCard().type==='episode';demoteEpisodeButton.hidden=!episode;demoteEpisodeButton.disabled=busy||!episode;
  applySeedFont(seed);
 }
 function applySeedFont(seed=isSeed(current?formCard():null)){notesField.style.fontFamily=seed?manuscriptField.style.fontFamily:'';notesField.style.fontSize=seed?manuscriptField.style.fontSize:'';}
@@ -218,6 +220,8 @@ storyProgress.style.margin='12px 0';
 $('story-graph-ui').after(storyProgress);
 function updateStoryProgress(all){
   const totals=storyTotals(all);
+  for(const story of dailyBaseline?.keys()||[])if(!totals.has(story))totals.set(story,0);
+  for(const {card} of originals.values())if(!isSeed(card)&&!totals.has(card.story.trim()||'Unassigned'))totals.set(card.story.trim()||'Unassigned',0);
   storyProgress.replaceChildren();
   storyProgress.hidden=!totals.size;
   for(const [story,total] of [...totals].sort((a,b)=>a[0].localeCompare(b[0]))){
@@ -324,6 +328,26 @@ $('storyType').onchange=()=>{
  current.type=type;parentOptions();renderTags();updateBatch();
 };
 $('storyProject').oninput=()=>parentOptions($('storyParent').value);
+function demotedSeed(source){
+ const notes='## Original Notes\n'+source.notes+'\n\n## Original Manuscript\n'+source.manuscript+'\n\n## Demotion History\n'+
+ 'Original story: '+source.story+'\nOriginal status: '+source.status+'\nOriginal parent: '+(source.parent||'Unassigned')+'\nOriginal order: '+source.order+'\nOriginal targetEpisodes: '+source.targetEpisodes;
+ return {...source,story:SEED_STORY,type:'seed',parent:'',order:0,status:'brainstorming',targetEpisodes:0,notes,manuscript:''};
+}
+demoteEpisodeButton.onclick=()=>{
+ if(!current||busy||formCard().type!=='episode')return;
+ try{
+   const source=validate(formCard(),current.id);
+   if(effectiveCards().some(c=>c.id!==source.id&&c.parent===source.id))throw Error('Resolve child card references before demoting this Episode.');
+   const seed=validate(demotedSeed(source),source.id);
+   encode(JSON.stringify(seed,null,2)+'\n');
+   if(!window.confirm('Demote "'+source.title+'" to Seed?\n\nOriginal notes and manuscript will be preserved in Seed Notes. '+charText(source.manuscript)+' will be removed from story progress and Writing Buffer. Changes will be staged, not committed.'))return;
+   const sha=current.sha;
+   pending.set(seed.id,{card:seed,sha});
+   cards=cards.filter(c=>c.id!==seed.id);cards.push(seed);
+   openCard(seed,sha);render();renderTags();updateBatch();
+   status('Episode demoted to Seed — staged locally; not committed.');
+ }catch(err){status(err.message)}
+};
 createEpisodeButton.onclick=()=>{
  if(!current||busy||!isSeed(formCard()))return;
  try{
