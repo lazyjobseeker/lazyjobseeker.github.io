@@ -168,8 +168,8 @@ manuscriptFontDialog.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target
 manuscriptFontButton.onclick=()=>{if(busy)return;applyManuscriptFont(false);fontTitle.textContent='Manuscript font';manuscriptFontDialog.showModal()};
 seedFontButton.onclick=()=>{if(busy)return;applyManuscriptFont(false);fontTitle.textContent='Seed notes font';manuscriptFontDialog.showModal()};
 applyManuscriptFont(false);
-const countChars=value=>Array.from(value.replace(/\s/gu,'')).length;
-const charText=value=>countChars(value).toLocaleString()+' chars (no spaces)';
+const countChars=value=>Array.from(value).length;
+const charText=value=>countChars(value).toLocaleString()+' chars (incl. spaces)';
 const manuscriptGoal=1000000, dailyGoal=5000;
 let dailyBaseline=null,dailyDay='',dailyLoading=false,dailyError=false,dailyTimer=null;
 function localMidnight(){const d=new Date();d.setHours(0,0,0,0);return d}
@@ -220,7 +220,7 @@ function updateStoryProgress(all){
     label.style.display='flex';label.style.justifyContent='space-between';label.style.flexWrap='wrap';label.style.gap='4px';
     const name=document.createElement('strong');name.textContent=story;
     const detail=document.createElement('span');
-    detail.textContent=total.toLocaleString()+' / '+manuscriptGoal.toLocaleString()+' chars · '+(100*total/manuscriptGoal).toFixed(2)+'%';
+    detail.textContent=total.toLocaleString()+' / '+manuscriptGoal.toLocaleString()+' chars (incl. spaces) · '+(100*total/manuscriptGoal).toFixed(2)+'%';
     const bar=document.createElement('progress');
     bar.max=manuscriptGoal;bar.value=Math.min(total,manuscriptGoal);
     bar.style.width='100%';bar.style.height='12px';bar.style.display='block';
@@ -232,7 +232,7 @@ function updateStoryProgress(all){
     const dailyDetail=document.createElement('span');dailyLabel.append(dailyName,dailyDetail);row.append(dailyLabel);
     if(dailyBaseline!==null&&dailyDay===localMidnight().toISOString()){
       const delta=total-(dailyBaseline.get(story)||0);
-      dailyDetail.textContent=delta.toLocaleString()+' / '+dailyGoal.toLocaleString()+' chars · '+(100*delta/dailyGoal).toFixed(2)+'%';
+      dailyDetail.textContent=delta.toLocaleString()+' / '+dailyGoal.toLocaleString()+' chars (incl. spaces) · '+(100*delta/dailyGoal).toFixed(2)+'%';
       const dailyBar=document.createElement('progress');dailyBar.max=dailyGoal;dailyBar.value=Math.max(0,Math.min(delta,dailyGoal));dailyBar.style.width='100%';dailyBar.style.height='10px';dailyBar.style.display='block';dailyBar.setAttribute('aria-label',story+' daily manuscript progress');dailyBar.setAttribute('aria-valuetext',dailyDetail.textContent);row.append(dailyBar);
     }else{dailyDetail.textContent=dailyError?'Unavailable — refresh to retry':'Loading midnight baseline…'}
     storyProgress.append(row);
