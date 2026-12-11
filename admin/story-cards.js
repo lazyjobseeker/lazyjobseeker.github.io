@@ -293,7 +293,14 @@ async function loadRepository(api){
 export function showStories(api){if(!adminApi){adminApi=api;loadRepository(api)}else{syncGraph();cy?.resize();void ensureDaily()}}
 $('storyLoad').onclick=()=>{if(adminApi)loadRepository(adminApi)};
 $('storyRefresh').onclick=()=>run(async()=>{if((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and refresh?'))return;pending.clear();try{await refresh()}catch(err){const api=adminApi;clearStories('Card loading refused: '+err.message);adminApi=api;return}current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent=''});
-$('storyNew').onclick=()=>{if(!active()||busy)return;try{leaveCard()}catch(err){status(err.message);return}const c={version:1,id:crypto.randomUUID(),story:'',title:'',type:'episode',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'',manuscript:''};openCard(c);$('storyTitle').focus()};
+function newCard(type='episode'){
+ if(!active()||busy)return;
+ try{leaveCard()}catch(err){status(err.message);return}
+ const c={version:1,id:crypto.randomUUID(),story:type==='seed'?SEED_STORY:'',title:'',type,parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'',manuscript:''};
+ openCard(c);$('storyTitle').focus();
+}
+$('storyNew').onclick=()=>newCard('episode');
+$('storyNewSeed').onclick=()=>newCard('seed');
 $('storySearch').oninput=render;$('storyFilter').onchange=render;
 $('storyType').onchange=()=>{
  if(!current||busy)return;
