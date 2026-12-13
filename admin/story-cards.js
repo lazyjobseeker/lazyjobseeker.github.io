@@ -10,6 +10,25 @@ const fields={story:'storyProject',title:'storyTitle',type:'storyType',parent:'s
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 let adminApi=null,base=null,branch=null,repoId=null,epoch=0,busy=false,cards=[],current=null,baseline=null;
 const pending=new Map(), originals=new Map();
+// Optional v1 field. Only Episodes may carry nonempty sourceSeeds.
+function sourceIds(c){return c?.sourceSeeds??[]}
+function validateSourceIds(c){
+ const ids=sourceIds(c);
+ if((c.sourceSeeds!==undefined&&!Array.isArray(c.sourceSeeds))||!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!idPattern.test(id)||id===c.id)||new Set(ids).size!==ids.length||(c.type!=='episode'&&ids.length))throw Error('Invalid sourceSeeds: '+c.id);
+ return [...ids];
+}
+function derivedEpisodes(seedId,all){return all.filter(c=>c.type==='episode'&&sourceIds(c).includes(seedId))}
+function validateSourceReferences(c,all){
+ for(const id of sourceIds(c))if(!all.some(x=>x.id===id&&isSeed(x)))throw Error('Missing or non-Seed source '+id+' for '+c.title);
+}
+function legacySourceCandidates(c,all){
+ if(c.type!=='episode'||sourceIds(c).length)return [];
+ const section=c.notes.match(/^## Source Seeds \/ 근원 시드\r?\n([\s\S]*)/m);
+ if(section){const block=section[1].split(/\r?\n\s*\r?\n|\r?\n## /)[0];const ids=[...block.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)].map(m=>m[0]);return [...new Set(ids)].filter(id=>all.some(x=>isSeed(x)&&x.id===id))}
+ const title=c.notes.match(/^## Source Seed\r?\n([^\r\n]+)(?:\r?\n|$)/m)?.[1]?.trim();
+ const matches=title?all.filter(x=>isSeed(x)&&x.title===title):[];
+ return matches.length===1?[matches[0].id]:[];
+}
 const tagField=$('storyTags'),tagLabel=tagField.closest('label');
 tagLabel.hidden=true;
 const tagPicker=document.createElement('fieldset');
@@ -85,7 +104,7 @@ for(const c of changes){const p=pending.get(c.id),original=originals.get(c.id);i
 for(const c of changes){const p=pending.get(c.id),original=originals.get(c.id);if(original&&sameCard(c,original.card))pending.delete(c.id);else pending.set(c.id,{card:c,sha:p?p.sha:original.sha});cards=cards.map(x=>x.id===c.id?c:x);if(current.id===c.id){tagField.value=c.tags;baseline=JSON.stringify(formCard())}}
 render();renderTags();updateBatch();status(changes.length+' card(s) updated and staged locally; '+pending.size+' total staged')
 }catch(err){status(err.message)}};
-function sameCard(a,b){return Object.keys(fields).every(k=>a[k]===b[k])&&a.id===b.id&&a.version===b.version}
+function sameCard(a,b){return Object.keys(fields).every(k=>a[k]===b[k])&&a.id===b.id&&a.version===b.version&&JSON.stringify(sourceIds(a))===JSON.stringify(sourceIds(b))}
 
 const manuscriptCount=document.createElement('span');manuscriptCount.className='editor-char-count';manuscriptCount.setAttribute('aria-live','polite');
 const manuscriptField=$('storyManuscript'),manuscriptLabel=manuscriptField.closest('label');
@@ -97,6 +116,58 @@ notesHeading.append(notesTitle);notesLabel.insertBefore(notesHeading,notesField)
 const seedFontButton=document.createElement('button');seedFontButton.type='button';seedFontButton.textContent='Font ⚙';seedFontButton.setAttribute('aria-haspopup','dialog');seedFontButton.hidden=true;notesHeading.append(seedFontButton);
 const createEpisodeButton=document.createElement('button');createEpisodeButton.type='button';createEpisodeButton.textContent='Create Episode from Seed';createEpisodeButton.hidden=true;$('storySave').before(createEpisodeButton);
 const demoteEpisodeButton=document.createElement('button');demoteEpisodeButton.type='button';demoteEpisodeButton.textContent='Demote to Seed';demoteEpisodeButton.hidden=true;$('storySave').before(demoteEpisodeButton);
+const provenance=document.createElement('fieldset');provenance.hidden=true;
+const provenanceTitle=document.createElement('legend');
+const provenanceLinks=document.createElement('div');
+const sourceSearch=document.createElement('input');sourceSearch.type='search';sourceSearch.placeholder='Search Seeds by title or ID';sourceSearch.setAttribute('aria-label','Search source Seeds');sourceSearch.autocomplete='off';
+const sourceSelect=document.createElement('select');sourceSelect.setAttribute('aria-label','Select source Seed');
+const addSource=document.createElement('button');addSource.type='button';addSource.textContent='Link Seed';
+const appendSource=document.createElement('button');appendSource.type='button';appendSource.textContent='Link & append Seed Notes';
+const legacySource=document.createElement('button');legacySource.type='button';legacySource.textContent='Link sources from legacy Notes';legacySource.hidden=true;
+const provenanceHint=document.createElement('p');
+provenance.append(provenanceTitle,provenanceLinks,sourceSearch,sourceSelect,addSource,appendSource,legacySource,provenanceHint);tagPicker.after(provenance);
+const unlinkedLabel=document.createElement('label'),unlinkedOnly=document.createElement('input');unlinkedOnly.type='checkbox';unlinkedOnly.id='storyUnlinkedSeeds';unlinkedLabel.append(unlinkedOnly,' Seeds without derived Episodes');$('storyFilter').closest('label').after(unlinkedLabel);
+unlinkedOnly.onchange=()=>{if(unlinkedOnly.checked){$('storyFilter').value='seed';selected=null}render()};
+function sourceButton(label,action){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=busy;b.onclick=()=>{if(!busy)action()};return b}
+function renderProvenance(){
+ const c=current?formCard():null,episode=c?.type==='episode',seed=isSeed(c);
+ provenance.hidden=!episode&&!seed;provenanceLinks.replaceChildren();provenanceHint.textContent='';
+ if(!episode&&!seed){sourceSearch.value='';sourceSelect.replaceChildren();legacySource.hidden=true;return}
+ provenanceTitle.textContent=episode?'Source Seeds':'Derived Episodes';
+ for(const el of [sourceSearch,sourceSelect,addSource,appendSource])el.hidden=!episode;
+ const all=effectiveCards();
+ if(seed){
+   const children=derivedEpisodes(c.id,all);
+   for(const child of children){const row=document.createElement('div');row.append(sourceButton(child.title+' — '+child.story,()=>editCard(child.id)));provenanceLinks.append(row)}
+   provenanceHint.textContent=children.length?children.length+' derived Episode(s).':'No linked Episodes yet.';
+   sourceSearch.value='';sourceSelect.replaceChildren();legacySource.hidden=true;return;
+ }
+ for(const id of sourceIds(c)){
+   const source=all.find(x=>x.id===id&&isSeed(x)),row=document.createElement('div');
+   const open=sourceButton(source?.title||'Missing Seed: '+id,()=>editCard(id));open.disabled=busy||!source;open.title=id;
+   const remove=sourceButton('Unlink',()=>{current.sourceSeeds=current.sourceSeeds.filter(x=>x!==id);updateBatch()});remove.setAttribute('aria-label','Unlink '+(source?.title||id));
+   row.append(open,' ',remove);provenanceLinks.append(row);
+ }
+ const old=sourceSelect.value,q=sourceSearch.value.trim().toLocaleLowerCase(),linked=new Set(sourceIds(c));
+ const options=all.filter(x=>isSeed(x)&&!linked.has(x.id)&&(!q||(x.title+' '+x.id+' '+x.tags).toLocaleLowerCase().includes(q))).sort((a,b)=>a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+ sourceSelect.replaceChildren(new Option('Choose a Seed…',''),...options.map(x=>new Option(x.title+' · '+x.id.slice(-8),x.id)));
+ if(options.some(x=>x.id===old))sourceSelect.value=old;
+ sourceSearch.disabled=busy;sourceSelect.disabled=busy;addSource.disabled=appendSource.disabled=busy||!sourceSelect.value;
+ const legacy=legacySourceCandidates(c,all);legacySource.hidden=!legacy.length;legacySource.disabled=busy;
+ provenanceHint.textContent=sourceIds(c).length?sourceIds(c).length+' linked Seed(s). Unlinking does not remove manuscript or Notes.':'No linked Seeds. Add one or more to track provenance.';
+}
+function linkSelectedSource(copyNotes=false){
+ if(busy||!current||formCard().type!=='episode')return;
+ const seed=cards.find(x=>isSeed(x)&&x.id===sourceSelect.value);
+ if(!seed||current.sourceSeeds.includes(seed.id))return;
+ current.sourceSeeds=[...current.sourceSeeds,seed.id];
+ if(copyNotes)notesField.value=[notesField.value,'## Source Seed: '+seed.title+' ('+seed.id+')\n'+seed.notes].filter(Boolean).join('\n\n');
+ sourceSearch.value='';sourceSelect.value='';updateBatch();
+}
+sourceSearch.oninput=renderProvenance;
+sourceSelect.onchange=()=>{addSource.disabled=appendSource.disabled=busy||!sourceSelect.value};
+addSource.onclick=()=>linkSelectedSource();appendSource.onclick=()=>linkSelectedSource(true);
+legacySource.onclick=()=>{if(busy||!current)return;current.sourceSeeds=legacySourceCandidates(formCard(),effectiveCards());updateBatch()};
 function updateSeedEditor(){
  const seed=isSeed(current?formCard():null);
  $('storyEdit').classList.toggle('seed-editor',seed);
@@ -261,7 +332,7 @@ const path=id=>{if(!idPattern.test(id))throw Error('Invalid card ID');return '/c
 function active(){return Boolean(adminApi&&base)}
 export function clearStories(message=''){
   resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
-  $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
+  $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
 function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;renderTags();updateBatch();}
 async function run(fn){if(busy)return;const e=epoch;setBusy(true);try{await fn()}catch(err){if(e===epoch)status(err.message)}finally{if(e===epoch)setBusy(false)}}
@@ -281,16 +352,17 @@ function validate(c,id){
   if(!c.story.trim()||!c.title.trim()||c.story.length>120||c.title.length>200||!Number.isSafeInteger(c.order)||c.order<0||c.order>100000||!Number.isSafeInteger(c.targetEpisodes)||c.targetEpisodes<0||c.targetEpisodes>10000||c.parent&&!idPattern.test(c.parent))throw Error('Invalid card metadata');
   if(isSeed(c)){if(c.story!==SEED_STORY||c.parent!==''||c.order!==0||c.status!=='brainstorming'||c.targetEpisodes!==0||c.manuscript!=='')throw Error('Invalid Seed metadata: '+id)}
   else if(c.story.trim().toLowerCase()===SEED_STORY.toLowerCase())throw Error('Seed is reserved for seed cards');
+  c.sourceSeeds=validateSourceIds(c);
   return normalizeLegacyCard(c);
 }
-function formCard(){const c={version:1,id:current.id};for(const [key,id] of Object.entries(fields))c[key]=['order','targetEpisodes'].includes(key)?Number($(id).value):$(id).value;return c}
+function formCard(){const c={version:1,id:current.id};for(const [key,id] of Object.entries(fields))c[key]=['order','targetEpisodes'].includes(key)?Number($(id).value):$(id).value;c.sourceSeeds=[...current.sourceSeeds];return c}
 function dirtyCard(){return !!current&&JSON.stringify(formCard())!==baseline}
-function updateBatch(){updateSeedEditor();updateManuscriptReader();updateManuscriptCount();loadedCount.textContent='Loaded '+cards.length+' cards';batchCount.textContent='Staged '+pending.size+' cards'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!pending.size&&!dirtyCard());batchDiscard.disabled=busy||(!pending.size&&!dirtyCard());$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha)}
-function stage(){if(!current)return;if(!$('storyEdit').reportValidity())throw Error('Complete required card fields');const c=validate(formCard(),current.id);if(isAggregate(c)&&(c.manuscript||c.tags))throw Error('Move existing manuscript and tags to Episodes before staging a Chapter or Sequence');const original=originals.get(c.id);if(original&&sameCard(c,original.card)){pending.delete(c.id)}else{pending.set(c.id,{card:c,sha:current.sha})}baseline=JSON.stringify(c);cards=cards.filter(x=>x.id!==c.id);cards.push(c);render();renderTags();updateBatch();status(pending.size+' card(s) staged locally; not committed')}
+function updateBatch(){updateSeedEditor();renderProvenance();updateManuscriptReader();updateManuscriptCount();loadedCount.textContent='Loaded '+cards.length+' cards';batchCount.textContent='Staged '+pending.size+' cards'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!pending.size&&!dirtyCard());batchDiscard.disabled=busy||(!pending.size&&!dirtyCard());$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha)}
+function stage(){if(!current)return;if(!$('storyEdit').reportValidity())throw Error('Complete required card fields');const c=validate(formCard(),current.id);validateSourceReferences(c,effectiveCards());if(isAggregate(c)&&(c.manuscript||c.tags))throw Error('Move existing manuscript and tags to Episodes before staging a Chapter or Sequence');const original=originals.get(c.id);if(original&&sameCard(c,original.card)){pending.delete(c.id)}else{pending.set(c.id,{card:c,sha:current.sha})}baseline=JSON.stringify(c);cards=cards.filter(x=>x.id!==c.id);cards.push(c);render();renderTags();updateBatch();status(pending.size+' card(s) staged locally; not committed')}
 function leaveCard(){if(dirtyCard())stage();return true}
 function parentOptions(selected=''){const root=$('storyParent');root.replaceChildren(new Option('Unassigned / root',''));const type=$('storyType').value,project=$('storyProject').value;const expected=type==='sequence'?['chapter']:type==='episode'?['chapter','sequence']:[];if(expected.length)for(const c of cards.filter(c=>expected.includes(c.type)&&c.story===project&&c.id!==current?.id))root.add(new Option(c.title,c.id));if(selected&&!Array.from(root.options).some(o=>o.value===selected)){const opt=new Option('Invalid or missing parent',selected);root.add(opt)}root.value=selected}
-function openCard(c,sha=null){current={id:c.id,sha,type:c.type};$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
-function render(){syncGraph();const q=$('storySearch').value.trim().toLowerCase(),type=$('storyFilter').value;const root=$('storyList');root.replaceChildren();$('storyMetrics').textContent= TYPES.map(t=>t+': '+cards.filter(c=>c.type===t).length).join(' · ')+' · '+cards.filter(c=>c.status==='complete').length+' complete';for(const c of [...cards].sort((a,b)=>a.story.localeCompare(b.story)||TYPES.indexOf(a.type)-TYPES.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title))){if(type&&type!==c.type||q&&!Object.values(c).join(' ').toLowerCase().includes(q)||!graphAllows(c.id))continue;const b=document.createElement('button');b.type='button';b.className='search-result';const title=document.createElement('span');title.className='result-title';title.textContent=c.title;const meta=document.createElement('span');meta.className='result-meta';meta.textContent=c.story+' · '+c.type+' · '+c.order+' · '+c.status+(pending.has(c.id)?' · STAGED':'');const length=document.createElement('span');length.className='result-meta';length.dataset.cardId=c.id;length.textContent=cardLengthText(c);b.append(title,meta,length);b.onclick=()=>editCard(c.id);root.append(b)}}
+function openCard(c,sha=null){current={id:c.id,sha,type:c.type,sourceSeeds:[...sourceIds(c)]};sourceSearch.value='';sourceSelect.replaceChildren();$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
+function render(){syncGraph();const q=$('storySearch').value.trim().toLowerCase(),type=$('storyFilter').value;const root=$('storyList');root.replaceChildren();$('storyMetrics').textContent= TYPES.map(t=>t+': '+cards.filter(c=>c.type===t).length).join(' · ')+' · '+cards.filter(c=>c.status==='complete').length+' complete';for(const c of [...cards].sort((a,b)=>a.story.localeCompare(b.story)||TYPES.indexOf(a.type)-TYPES.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title))){if(unlinkedOnly.checked&&(!isSeed(c)||derivedEpisodes(c.id,cards).length)||type&&type!==c.type||q&&!Object.values(c).join(' ').toLowerCase().includes(q)||!graphAllows(c.id))continue;const b=document.createElement('button');b.type='button';b.className='search-result';const title=document.createElement('span');title.className='result-title';title.textContent=c.title;const meta=document.createElement('span');meta.className='result-meta';meta.textContent=c.story+' · '+c.type+' · '+c.order+' · '+c.status+(c.type==='episode'&&sourceIds(c).length?' · '+sourceIds(c).length+' sources':isSeed(c)?' · '+derivedEpisodes(c.id,cards).length+' derived':'')+(pending.has(c.id)?' · STAGED':'');const length=document.createElement('span');length.className='result-meta';length.dataset.cardId=c.id;length.textContent=cardLengthText(c);b.append(title,meta,length);b.onclick=()=>editCard(c.id);root.append(b)}}
 async function refresh(){await verify();const root=await request('/contents'+ref());if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+ref()):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+ref());const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('');void ensureDaily(true)}
 async function loadRepository(api){
   if(busy||((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and reload repository?')))return;
@@ -311,10 +383,11 @@ function newCard(type='episode'){
 }
 $('storyNew').onclick=()=>newCard('episode');
 $('storyNewSeed').onclick=()=>newCard('seed');
-$('storySearch').oninput=render;$('storyFilter').onchange=render;
+$('storySearch').oninput=render;$('storyFilter').onchange=()=>{if($('storyFilter').value!=='seed')unlinkedOnly.checked=false;render()};
 $('storyType').onchange=()=>{
  if(!current||busy)return;
  const type=$('storyType').value,wasSeed=current.type==='seed',nextSeed=type==='seed';
+ if(type!=='episode'&&current.sourceSeeds.length){$('storyType').value=current.type;status('Unlink Source Seeds before changing the Episode type.');updateBatch();return;}
  if(wasSeed!==nextSeed){
    if(current.sha||pending.has(current.id)||originals.has(current.id)){
      $('storyType').value=current.type;status('Existing Seed and Story Cards cannot be converted. Create a new card instead.');renderTags();updateBatch();return;
@@ -330,8 +403,8 @@ $('storyType').onchange=()=>{
 $('storyProject').oninput=()=>parentOptions($('storyParent').value);
 function demotedSeed(source){
  const notes='## Original Notes\n'+source.notes+'\n\n## Original Manuscript\n'+source.manuscript+'\n\n## Demotion History\n'+
- 'Original story: '+source.story+'\nOriginal status: '+source.status+'\nOriginal parent: '+(source.parent||'Unassigned')+'\nOriginal order: '+source.order+'\nOriginal targetEpisodes: '+source.targetEpisodes;
- return {...source,story:SEED_STORY,type:'seed',parent:'',order:0,status:'brainstorming',targetEpisodes:0,notes,manuscript:''};
+ 'Original sourceSeeds: '+JSON.stringify(sourceIds(source))+'\nOriginal story: '+source.story+'\nOriginal status: '+source.status+'\nOriginal parent: '+(source.parent||'Unassigned')+'\nOriginal order: '+source.order+'\nOriginal targetEpisodes: '+source.targetEpisodes;
+ return {...source,story:SEED_STORY,type:'seed',parent:'',order:0,status:'brainstorming',targetEpisodes:0,notes,manuscript:'',sourceSeeds:[]};
 }
 demoteEpisodeButton.onclick=()=>{
  if(!current||busy||formCard().type!=='episode')return;
@@ -353,8 +426,8 @@ createEpisodeButton.onclick=()=>{
  try{
    const source=validate(formCard(),current.id);
    if(dirtyCard()||(!current.sha&&!pending.has(current.id)))stage();
-   const episode={version:1,id:crypto.randomUUID(),story:'',title:'',type:'episode',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'## Source Seed\n'+source.title+'\n\n'+source.notes,manuscript:''};
-   openCard(episode);$('storyProject').focus();status('New Episode from Seed — select a story and title; original Seed preserved. Not committed.');
+   const episode={version:1,id:crypto.randomUUID(),story:'',title:'',type:'episode',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'## Source Seed\n'+source.title+'\n\n'+source.notes,manuscript:'',sourceSeeds:[source.id]};
+   openCard(episode);$('storyProject').focus();status('New Episode from Seed — add other source Seeds if needed, select a story and title; original Seed preserved. Not committed.');
  }catch(err){status(err.message)}
 };
 $('storyEdit').addEventListener('input',updateBatch);
@@ -364,6 +437,7 @@ batchCommit.onclick=()=>run(async()=>{
   if(dirtyCard())stage();
   if(!pending.size)return status('No staged changes');
   for(const c of cards){if(c.parent){const p=cards.find(x=>x.id===c.parent);if(!p||p.story!==c.story||!((c.type==='sequence'&&p.type==='chapter')||(c.type==='episode'&&['chapter','sequence'].includes(p.type))))throw Error('Invalid parent for '+c.title)}}
+  for(const c of cards)validateSourceReferences(c,cards);
   const entries=[...pending.values()];
   if(!window.confirm('Commit '+entries.length+' private Story Cards in ONE commit?\n\n'+entries.map(x=>x.card.title).join('\n')))return;
   await verify();
@@ -371,6 +445,14 @@ batchCommit.onclick=()=>run(async()=>{
   const head=(await request(branchRef)).object.sha;
   const parent=await request('/git/commits/'+head);
   const tree=[];
+  // Verify referenced Seed types at the same remote head used for this commit.
+  const stagedById=new Map(entries.map(x=>[x.card.id,x.card]));
+  const referenced=new Set(entries.flatMap(x=>sourceIds(x.card)));
+  for(const id of referenced){
+    if(stagedById.has(id)){if(!isSeed(stagedById.get(id)))throw Error('Source is not a Seed: '+id);continue}
+    const f=await request(path(id)+'?ref='+encodeURIComponent(head),'GET',undefined,true);
+    if(!f||!isSeed(validate(JSON.parse(decode(f)),id)))throw Error('Remote source Seed missing or changed: '+id);
+  }
   for(const {card,sha} of entries){
     const existing=await request(path(card.id)+'?ref='+encodeURIComponent(head),'GET',undefined,true);
     if((existing?.sha||null)!==(sha||null))throw Error('Remote conflict: '+card.title+' — drafts retained; copy your edits before refreshing.');
@@ -400,6 +482,7 @@ function applyAdminGraphTheme(graph){
  .selector('node[kind="chapter"]').style({'background-color':dark?'#91b1cf':'#526c82'})
  .selector('node[kind="seed"], node[kind="seed-hub"]').style({'background-color':dark?'#d8bd71':'#ad8a36'})
  .selector('edge').style({'line-color':dark?'#8495ad':'#94a3b8'})
+ .selector('edge[kind="provenance"]').style({'line-color':dark?'#d8bd71':'#ad8a36','target-arrow-color':dark?'#d8bd71':'#ad8a36'})
  .update();
 }
 document.addEventListener('admin-theme-change',()=>applyAdminGraphTheme(cy));
@@ -408,7 +491,7 @@ function clearGraph(){cy?.destroy();cy=null;graphKey='';selected=null;graphStatu
 function graphAllows(id){return !cy||graphRoot.hidden||!selected||!cy.getElementById('card:'+id).hasClass('dim')}
 function highlightGraph(){if(!cy)return;cy.elements().removeClass('dim focus neighbor match');if(selected){const near=selected.closedNeighborhood();cy.elements().difference(near).addClass('dim');selected.addClass('focus');selected.neighborhood('node').addClass('neighbor')}const q=$('storySearch').value.trim().toLowerCase();if(q)cy.nodes().filter(n=>n.data('label').toLowerCase().includes(q)).addClass('match')}
 async function editCard(id){return run(async()=>{leaveCard();await verify();const draft=pending.get(id);if(draft){openCard(draft.card,draft.sha)}else{const f=await request(path(id)+ref());const c=validate(JSON.parse(decode(f)),id);cards=cards.map(x=>x.id===id?c:x);openCard(c,f.sha);originals.set(id,{card:c,sha:f.sha});render()}if(document.fullscreenElement===frame)await document.exitFullscreen().catch(()=>{});frame.classList.remove('tg-expanded');$('storyTitle').focus();status(draft?'Loaded staged card':'Loaded private card')})}
-function syncGraph(){if(graphRoot.hidden||$('storyPanel').hidden||$('storyWorkspace').hidden)return;const key=JSON.stringify(cards.map(c=>[c.id,c.title,c.type,c.story,c.parent,c.tags]));if(cy&&key===graphKey){cy.resize();highlightGraph();return}if(loading)return;const e=epoch;loading=Promise.resolve().then(async()=>{try{if(!window.cytoscape)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/js/cytoscape.min.js';script.onload=resolve;script.onerror=()=>reject(Error('Graph library unavailable'));document.head.append(script)});if(e!==epoch||graphRoot.hidden||$('storyPanel').hidden||$('storyWorkspace').hidden)return;clearGraph();const nodes=new Map(),edges=[],storyTags=tagCatalog(false),seedTags=tagCatalog(true);const add=(id,label,kind)=>nodes.set(id,{data:{id,label,kind}});const link=(source,target)=>edges.push({data:{id:'edge:'+edges.length,source,target}});for(const c of cards){const id='card:'+c.id;add(id,c.title,c.type);const story='story:'+c.story;add(story,c.story,isSeed(c)?'seed-hub':'hub');if(c.parent&&cards.some(p=>p.id===c.parent))link(id,'card:'+c.parent);else link(id,story);for(const tag of isAggregate(c)?[]:new Set(c.tags.split(',').map(t=>t.trim()).filter(Boolean))){const tid='tag:'+c.story+':'+tagKey(tag);add(tid,(isSeed(c)?seedTags:storyTags).get(tagKey(tag))?.tag||tag,'hub');link(id,tid)}}cy=window.cytoscape({container:canvas,elements:[...nodes.values(),...edges],minZoom:.08,maxZoom:5,wheelSensitivity:.2,style:[{selector:'node',style:{'background-color':'#94a3b8',width:9,height:9,label:'','font-size':11,'text-valign':'bottom','text-margin-y':6,color:'#334155','text-wrap':'wrap','text-max-width':130,'text-background-color':'#fff','text-background-opacity':.9}},{selector:'node[kind="hub"]',style:{'background-color':'#364b60',width:22,height:22,label:'data(label)','font-weight':'bold'}},{selector:'node[kind="seed-hub"]',style:{'background-color':'#ad8a36',width:22,height:22,label:'data(label)','font-weight':'bold'}},{selector:'node[kind="seed"]',style:{'background-color':'#ad8a36'}},{selector:'node[kind="chapter"]',style:{'background-color':'#526c82',width:16,height:16,label:'data(label)'}},{selector:'node.hover-label, node.focus, node.neighbor, node.match',style:{label:'data(label)'}},{selector:'edge',style:{width:.75,'line-color':'#94a3b8',opacity:.4}},{selector:'.dim',style:{opacity:.12}},{selector:'node.dim',style:{label:''}},{selector:'.focus, .match',style:{'border-width':2,'border-color':'#7895b2'}}],layout:{name:'cose',animate:false,fit:true,padding:45,randomize:true,nodeRepulsion:()=>18000,nodeOverlap:32,idealEdgeLength:()=>125,edgeElasticity:()=>180,gravity:0.08,componentSpacing:100,numIter:1800,initialTemp:250,coolingFactor:0.97,minTemp:1,nodeDimensionsIncludeLabels:true}});applyAdminGraphTheme(cy);graphKey=key;cy.on('mouseover','node',ev=>ev.target.addClass('hover-label'));cy.on('mouseout','node',ev=>ev.target.removeClass('hover-label'));cy.on('tap','node',ev=>{if(busy)return;const n=ev.target;if(n.id().startsWith('card:')){editCard(n.id().slice(5));return}selected=n;highlightGraph();render()});cy.on('tap',ev=>{if(ev.target===cy){selected=null;highlightGraph();render()}});graphStatus.textContent=cards.length+' Cards · '+edges.length+' Links';highlightGraph()}catch(err){if(e===epoch){clearGraph();graphStatus.textContent='Graph unavailable — '+(err?.message||'Unknown error')+' — list remains available'}}finally{loading=null;if(e!==epoch&&!graphRoot.hidden&&!$('storyPanel').hidden&&!$('storyWorkspace').hidden)syncGraph()}})}
+function syncGraph(){if(graphRoot.hidden||$('storyPanel').hidden||$('storyWorkspace').hidden)return;const key=JSON.stringify(cards.map(c=>[c.id,c.title,c.type,c.story,c.parent,c.tags,sourceIds(c)]));if(cy&&key===graphKey){cy.resize();highlightGraph();return}if(loading)return;const e=epoch;loading=Promise.resolve().then(async()=>{try{if(!window.cytoscape)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/js/cytoscape.min.js';script.onload=resolve;script.onerror=()=>reject(Error('Graph library unavailable'));document.head.append(script)});if(e!==epoch||graphRoot.hidden||$('storyPanel').hidden||$('storyWorkspace').hidden)return;clearGraph();const nodes=new Map(),edges=[],storyTags=tagCatalog(false),seedTags=tagCatalog(true);const add=(id,label,kind)=>nodes.set(id,{data:{id,label,kind}});const link=(source,target,kind='normal')=>edges.push({data:{id:'edge:'+edges.length,source,target,kind}});for(const c of cards){const id='card:'+c.id;add(id,c.title,c.type);const story='story:'+c.story;add(story,c.story,isSeed(c)?'seed-hub':'hub');if(c.parent&&cards.some(p=>p.id===c.parent))link(id,'card:'+c.parent);else link(id,story);for(const seedId of sourceIds(c))if(cards.some(x=>x.id===seedId&&isSeed(x)))link(id,'card:'+seedId,'provenance');for(const tag of isAggregate(c)?[]:new Set(c.tags.split(',').map(t=>t.trim()).filter(Boolean))){const tid='tag:'+c.story+':'+tagKey(tag);add(tid,(isSeed(c)?seedTags:storyTags).get(tagKey(tag))?.tag||tag,'hub');link(id,tid)}}cy=window.cytoscape({container:canvas,elements:[...nodes.values(),...edges],minZoom:.08,maxZoom:5,wheelSensitivity:.2,style:[{selector:'node',style:{'background-color':'#94a3b8',width:9,height:9,label:'','font-size':11,'text-valign':'bottom','text-margin-y':6,color:'#334155','text-wrap':'wrap','text-max-width':130,'text-background-color':'#fff','text-background-opacity':.9}},{selector:'node[kind="hub"]',style:{'background-color':'#364b60',width:22,height:22,label:'data(label)','font-weight':'bold'}},{selector:'node[kind="seed-hub"]',style:{'background-color':'#ad8a36',width:22,height:22,label:'data(label)','font-weight':'bold'}},{selector:'node[kind="seed"]',style:{'background-color':'#ad8a36'}},{selector:'node[kind="chapter"]',style:{'background-color':'#526c82',width:16,height:16,label:'data(label)'}},{selector:'node.hover-label, node.focus, node.neighbor, node.match',style:{label:'data(label)'}},{selector:'edge',style:{width:.75,'line-color':'#94a3b8',opacity:.4}},{selector:'edge[kind="provenance"]',style:{width:1.5,'line-style':'dashed','line-color':'#ad8a36','target-arrow-shape':'triangle','target-arrow-color':'#ad8a36','arrow-scale':.7,'curve-style':'bezier',opacity:.85}},{selector:'.dim',style:{opacity:.12}},{selector:'node.dim',style:{label:''}},{selector:'.focus, .match',style:{'border-width':2,'border-color':'#7895b2'}}],layout:{name:'cose',animate:false,fit:true,padding:45,randomize:true,nodeRepulsion:()=>18000,nodeOverlap:32,idealEdgeLength:()=>125,edgeElasticity:()=>180,gravity:0.08,componentSpacing:100,numIter:1800,initialTemp:250,coolingFactor:0.97,minTemp:1,nodeDimensionsIncludeLabels:true}});applyAdminGraphTheme(cy);graphKey=key;cy.on('mouseover','node',ev=>ev.target.addClass('hover-label'));cy.on('mouseout','node',ev=>ev.target.removeClass('hover-label'));cy.on('tap','node',ev=>{if(busy)return;const n=ev.target;if(n.id().startsWith('card:')){editCard(n.id().slice(5));return}selected=n;highlightGraph();render()});cy.on('tap',ev=>{if(ev.target===cy){selected=null;highlightGraph();render()}});graphStatus.textContent=cards.length+' Cards · '+edges.length+' Links · '+edges.filter(x=>x.data.kind==='provenance').length+' dashed Seed links';highlightGraph()}catch(err){if(e===epoch){clearGraph();graphStatus.textContent='Graph unavailable — '+(err?.message||'Unknown error')+' — list remains available'}}finally{loading=null;if(e!==epoch&&!graphRoot.hidden&&!$('storyPanel').hidden&&!$('storyWorkspace').hidden)syncGraph()}})}
 $('storyGraphToggle').onclick=()=>{graphRoot.hidden=!graphRoot.hidden;$('storyGraphToggle').textContent=graphRoot.hidden?'Show graph':'Hide graph';$('storyGraphToggle').setAttribute('aria-pressed',String(!graphRoot.hidden));selected=null;render();if(!graphRoot.hidden){cy?.resize();cy?.fit(undefined,35)}};
-graphRoot.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{const a=b.dataset.action;if(a==='fullscreen'){try{if(document.fullscreenElement===frame)await document.exitFullscreen();else if(frame.requestFullscreen)await frame.requestFullscreen();else frame.classList.toggle('tg-expanded')}catch{frame.classList.toggle('tg-expanded')}cy?.resize();return}if(!cy)return;if(a==='reset'){selected=null;$('storySearch').value='';$('storyFilter').value='';highlightGraph();cy.fit(undefined,35);render();return}cy.zoom({level:Math.max(cy.minZoom(),Math.min(cy.maxZoom(),cy.zoom()*(a==='in'?1.2:1/1.2))),renderedPosition:{x:canvas.clientWidth/2,y:canvas.clientHeight/2}})});
+graphRoot.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{const a=b.dataset.action;if(a==='fullscreen'){try{if(document.fullscreenElement===frame)await document.exitFullscreen();else if(frame.requestFullscreen)await frame.requestFullscreen();else frame.classList.toggle('tg-expanded')}catch{frame.classList.toggle('tg-expanded')}cy?.resize();return}if(!cy)return;if(a==='reset'){selected=null;$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;highlightGraph();cy.fit(undefined,35);render();return}cy.zoom({level:Math.max(cy.minZoom(),Math.min(cy.maxZoom(),cy.zoom()*(a==='in'?1.2:1/1.2))),renderedPosition:{x:canvas.clientWidth/2,y:canvas.clientHeight/2}})});
 document.addEventListener('fullscreenchange',()=>cy?.resize());document.addEventListener('keydown',e=>{if(e.key==='Escape'){frame.classList.remove('tg-expanded');cy?.resize()}});if(window.ResizeObserver)new ResizeObserver(()=>{if(!graphRoot.hidden&&!$('storyPanel').hidden)cy?.resize()}).observe(canvas);
