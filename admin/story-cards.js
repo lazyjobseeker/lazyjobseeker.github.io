@@ -187,7 +187,7 @@ function updateSeedEditor(){
  $('storyEdit').classList.toggle('seed-editor',seed);
  for(const id of ['storyProject','storyParent','storyOrder','storyPhase','storyTarget'])$(id).closest('label').hidden=seed;
  $('storyPhase').closest('.story-fields-status').hidden=seed;
- manuscriptLabel.hidden=seed;notesField.rows=seed?12:notesDefaultRows;notesTitle.textContent=seed?'Notes (Markdown)':'Notes / key visual / foreshadowing';
+ manuscriptLabel.hidden=false;notesField.rows=notesDefaultRows;notesTitle.textContent=seed?'Notes (Markdown)':'Notes / key visual / foreshadowing';
  seedFontButton.hidden=!seed;createEpisodeButton.hidden=!seed;createEpisodeButton.disabled=busy||!seed;
  const episode=!!current&&formCard().type==='episode';demoteEpisodeButton.hidden=!episode;demoteEpisodeButton.disabled=busy||!episode;
  applySeedFont(seed);
@@ -198,7 +198,7 @@ const manuscriptTitle=document.createElement('span');manuscriptTitle.textContent
 for(const node of [...manuscriptLabel.childNodes])if(node.nodeType===3)node.remove();
 manuscriptHeading.append(manuscriptTitle,manuscriptCount);manuscriptLabel.insertBefore(manuscriptHeading,manuscriptField);
 const manuscriptReader=document.createElement('div');manuscriptReader.className='story-manuscript-reader';manuscriptReader.hidden=true;manuscriptField.after(manuscriptReader);
-function updateManuscriptReader(){const c=current?formCard():null,aggregate=isAggregate(c);manuscriptField.hidden=!!aggregate;manuscriptReader.hidden=!aggregate;manuscriptTitle.textContent=aggregate?'Manuscript (read only)':'Manuscript (Markdown)';manuscriptReader.replaceChildren();if(!aggregate)return;const episodes=episodeChildren(c);if(c.manuscript){const warning=document.createElement('p');warning.textContent='Legacy manuscript is retained on this card. Migrate it before editing.';manuscriptReader.append(warning,document.createTextNode(c.manuscript))}if(!episodes.length&&!c.manuscript){manuscriptReader.textContent='No Episodes yet.';return}for(const [i,ep] of episodes.entries()){const el=document.createElement('span');el.className='story-episode-segment'+(ep.manuscript?'':' story-episode-empty');el.tabIndex=0;el.setAttribute('role','link');el.setAttribute('aria-label','Edit Episode: '+ep.title);el.dataset.title=ep.title;el.textContent=ep.manuscript||'[Unwritten: '+ep.title+']';el.onclick=()=>editCard(ep.id);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();editCard(ep.id)}};manuscriptReader.append(el);if(i<episodes.length-1&&!/\n\s*$/.test(ep.manuscript))manuscriptReader.append(document.createTextNode('\n\n'))}}
+function updateManuscriptReader(){const c=current?formCard():null,aggregate=isAggregate(c);manuscriptField.hidden=!!aggregate;manuscriptReader.hidden=!aggregate;manuscriptTitle.textContent=aggregate?'Manuscript (read only)':isSeed(c)?'Original Text (Markdown)':'Manuscript (Markdown)';manuscriptReader.replaceChildren();if(!aggregate)return;const episodes=episodeChildren(c);if(c.manuscript){const warning=document.createElement('p');warning.textContent='Legacy manuscript is retained on this card. Migrate it before editing.';manuscriptReader.append(warning,document.createTextNode(c.manuscript))}if(!episodes.length&&!c.manuscript){manuscriptReader.textContent='No Episodes yet.';return}for(const [i,ep] of episodes.entries()){const el=document.createElement('span');el.className='story-episode-segment'+(ep.manuscript?'':' story-episode-empty');el.tabIndex=0;el.setAttribute('role','link');el.setAttribute('aria-label','Edit Episode: '+ep.title);el.dataset.title=ep.title;el.textContent=ep.manuscript||'[Unwritten: '+ep.title+']';el.onclick=()=>editCard(ep.id);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();editCard(ep.id)}};manuscriptReader.append(el);if(i<episodes.length-1&&!/\n\s*$/.test(ep.manuscript))manuscriptReader.append(document.createTextNode('\n\n'))}}
 const manuscriptFontKey='story-card-manuscript-font-v1';
 const manuscriptFonts=new Map([
  ['monospace','monospace'],
@@ -333,7 +333,7 @@ function updateStoryProgress(all){
     storyProgress.append(row);
   }
 }
-function cardLengthText(c,all=effectiveCards()){return isSeed(c)?'Notes: '+charText(c.notes):charText(displayedManuscript(c,all))}
+function cardLengthText(c,all=effectiveCards()){return isSeed(c)?'Original: '+charText(c.manuscript)+' · Notes: '+charText(c.notes):charText(displayedManuscript(c,all))}
 function updateManuscriptCount(){const all=effectiveCards();updateStoryProgress(all);manuscriptCount.textContent=charText(current?displayedManuscript(formCard(),all):'');const byId=new Map(all.map(c=>[c.id,c]));for(const label of $('storyList').querySelectorAll('[data-card-id]')){const c=byId.get(label.dataset.cardId);if(c)label.textContent=cardLengthText(c,all)}}
 const batchBar=$('storyCardActions');
 const batchCount=$('storyStagedCount'),loadedCount=$('storyLoadedCount');
@@ -364,7 +364,7 @@ function validate(c,id){
   if(!c||c.version!==1||c.id!==id||!idPattern.test(id)||!TYPES.includes(c.type)||!PHASES.includes(c.status))throw Error('Invalid story card: '+id);
   for(const k of ['story','title','parent','tags','notes','manuscript'])if(typeof c[k]!=='string')throw Error('Invalid field '+k);
   if(!c.story.trim()||!c.title.trim()||c.story.length>120||c.title.length>200||!Number.isSafeInteger(c.order)||c.order<0||c.order>100000||!Number.isSafeInteger(c.targetEpisodes)||c.targetEpisodes<0||c.targetEpisodes>10000||c.parent&&!idPattern.test(c.parent))throw Error('Invalid card metadata');
-  if(isSeed(c)){if(c.story!==SEED_STORY||c.parent!==''||c.order!==0||c.status!=='brainstorming'||c.targetEpisodes!==0||c.manuscript!=='')throw Error('Invalid Seed metadata: '+id)}
+  if(isSeed(c)){if(c.story!==SEED_STORY||c.parent!==''||c.order!==0||c.status!=='brainstorming'||c.targetEpisodes!==0)throw Error('Invalid Seed metadata: '+id)}
   else if(c.story.trim().toLowerCase()===SEED_STORY.toLowerCase())throw Error('Seed is reserved for seed cards');
   c.sourceSeeds=validateSourceIds(c);
   return normalizeLegacyCard(c);
@@ -421,9 +421,9 @@ $('storyType').onchange=()=>{
 };
 $('storyProject').oninput=()=>parentOptions($('storyParent').value);
 function demotedSeed(source){
- const notes='## Original Notes\n'+source.notes+'\n\n## Original Manuscript\n'+source.manuscript+'\n\n## Demotion History\n'+
+ const notes='## Original Notes\n'+source.notes+'\n\n## Demotion History\n'+
  'Original sourceSeeds: '+JSON.stringify(sourceIds(source))+'\nOriginal story: '+source.story+'\nOriginal status: '+source.status+'\nOriginal parent: '+(source.parent||'Unassigned')+'\nOriginal order: '+source.order+'\nOriginal targetEpisodes: '+source.targetEpisodes;
- return {...source,story:SEED_STORY,type:'seed',parent:'',order:0,status:'brainstorming',targetEpisodes:0,notes,manuscript:'',sourceSeeds:[]};
+ return {...source,story:SEED_STORY,type:'seed',parent:'',order:0,status:'brainstorming',targetEpisodes:0,notes,manuscript:source.manuscript,sourceSeeds:[]};
 }
 demoteEpisodeButton.onclick=()=>{
  if(!current||busy||formCard().type!=='episode')return;
@@ -432,7 +432,7 @@ demoteEpisodeButton.onclick=()=>{
    if(effectiveCards().some(c=>c.id!==source.id&&c.parent===source.id))throw Error('Resolve child card references before demoting this Episode.');
    const seed=validate(demotedSeed(source),source.id);
    encode(JSON.stringify(seed,null,2)+'\n');
-   if(!window.confirm('Demote "'+source.title+'" to Seed?\n\nOriginal notes and manuscript will be preserved in Seed Notes. '+charText(source.manuscript)+' will be removed from story progress and Writing Buffer. Changes will be staged, not committed.'))return;
+   if(!window.confirm('Demote "'+source.title+'" to Seed?\n\nOriginal notes and manuscript will be preserved in separate Seed fields. '+charText(source.manuscript)+' will be removed from story progress and Writing Buffer. Changes will be staged, not committed.'))return;
    const sha=current.sha;
    pending.set(seed.id,{card:seed,sha});
    cards=cards.filter(c=>c.id!==seed.id);cards.push(seed);
@@ -445,7 +445,7 @@ createEpisodeButton.onclick=()=>{
  try{
    const source=validate(formCard(),current.id);
    if(dirtyCard()||(!current.sha&&!pending.has(current.id)))stage();
-   const episode={version:1,id:crypto.randomUUID(),story:'',title:'',type:'episode',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'## Source Seed\n'+source.title+'\n\n'+source.notes,manuscript:'',sourceSeeds:[source.id]};
+   const episode={version:1,id:crypto.randomUUID(),story:'',title:'',type:'episode',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'## Source Seed\n'+source.title+'\n\n'+source.notes,manuscript:source.manuscript,sourceSeeds:[source.id]};
    openCard(episode);$('storyProject').focus();status('New Episode from Seed — add other source Seeds if needed, select a story and title; original Seed preserved. Not committed.');
  }catch(err){status(err.message)}
 };
