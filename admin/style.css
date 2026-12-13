@@ -103,3 +103,28 @@ html[data-theme="dark"] dialog::backdrop{background:#0009}
 
 /* Seed uses the existing editor, without story/hierarchy fields. */
 #storyEdit.seed-editor .story-fields-title,#storyEdit.seed-editor .story-fields-hierarchy{grid-template-columns:minmax(0,1fr)}
+
+/* Committed Story Card history: read-only, responsive and theme-aware. */
+.story-history-trigger{font-size:13px;padding:5px 10px;margin:0 0 6px}
+.story-history-dialog{width:min(960px,94vw);max-height:90vh;overflow:auto;border:1px solid #aab2bf;border-radius:12px;padding:16px;color:inherit;background:#fff}
+.story-history-dialog::backdrop{background:#0006}
+.story-history-header,.story-history-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.story-history-header h3{flex:1;min-width:0;overflow-wrap:anywhere;margin:0}
+.story-history-hint{font-size:13px;overflow-wrap:anywhere;color:#526174}
+.story-history-list{display:grid;gap:5px;margin:10px 0}
+.story-history-entry{margin:0;text-align:left;display:grid;gap:4px;overflow-wrap:anywhere}
+.story-history-entry small{font-size:12px}
+.story-history-dialog button[aria-pressed=true]{outline:2px solid #1454a0;outline-offset:-2px;font-weight:600}
+.story-history-field{border-top:1px solid #d0d5dd;margin-top:12px;padding-top:8px;min-width:0}
+.story-history-field h4{margin:4px 0 8px;overflow-wrap:anywhere}
+.story-history-panes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.story-history-pane{min-width:0}
+.story-history-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto;margin:5px 0 8px;border-radius:4px;font-family:inherit;font-size:14px;line-height:1.55}
+.story-history-remove{background:#fbdada;color:#8b1a1a;text-decoration:line-through}
+.story-history-add{background:#d9f4df;color:#14532d}
+html[data-theme="dark"] .story-history-dialog pre{background:var(--admin-input);color:var(--admin-text)}
+html[data-theme="dark"] .story-history-dialog .story-history-hint{color:var(--admin-muted)}
+html[data-theme="dark"] .story-history-dialog button[aria-pressed=true]{outline-color:var(--admin-accent)}
+html[data-theme="dark"] .story-history-remove{background:#57272d;color:#ffb9bd}
+html[data-theme="dark"] .story-history-add{background:#18472e;color:#b8f4cb}
+@media(max-width:650px){.story-history-panes{grid-template-columns:minmax(0,1fr)}}

@@ -350,8 +350,187 @@ $('storySave').textContent='Stage card changes';
 const status=s=>{$('storyStatus').textContent=s};
 const path=id=>{if(!idPattern.test(id))throw Error('Invalid card ID');return '/contents/story-cards/'+id+'.json'};
 function active(){return Boolean(adminApi&&base)}
+
+// Committed card history only. Private snapshots stay in session memory.
+const historyCache=new Map(),historyDepth=3,historyCacheLimit=8;
+let historyRun=0,historyEntries=[],historySelected=0,historyMode='diff';
+function historyElement(tag,content='',className=''){
+  const el=document.createElement(tag);el.textContent=content;if(className)el.className=className;return el;
+}
+function historyButton(label,action){
+  const b=historyElement('button',label);b.type='button';b.onclick=action;return b;
+}
+const historyTrigger=historyButton('↶ History',()=>void openHistory());
+historyTrigger.className='story-history-trigger';historyTrigger.title='Last 3 committed card changes';historyTrigger.disabled=true;
+$('storyId').after(historyTrigger);
+const historyDialog=historyElement('dialog','','story-history-dialog');
+historyDialog.setAttribute('aria-labelledby','storyHistoryTitle');
+const historyTitle=historyElement('h3','Card history');historyTitle.id='storyHistoryTitle';
+const historyHeader=historyElement('div','','story-history-header');
+const historyReload=historyButton('Refresh',()=>void openHistory(true));
+const historyClose=historyButton('Close',()=>historyDialog.close());
+historyHeader.append(historyTitle,historyReload,historyClose);
+const historyHint=historyElement('p','Last 3 committed changes to this card. Staged and unsaved edits are excluded. Chapter/Sequence history covers the card itself, not descendant Episodes.','story-history-hint');
+const historyStatus=historyElement('p','','story-history-hint');historyStatus.setAttribute('role','status');
+const historyList=historyElement('div','','story-history-list');
+const historyControls=historyElement('div','','story-history-controls');
+const historyBody=historyElement('div','','story-history-body');
+historyDialog.append(historyHeader,historyHint,historyStatus,historyList,historyControls,historyBody);document.body.append(historyDialog);
+function clearHistoryView(){
+  historyRun++;historyEntries=[];historySelected=0;historyMode='diff';
+  historyTitle.textContent='Card history';historyStatus.textContent='';historyList.replaceChildren();historyControls.replaceChildren();historyBody.replaceChildren();historyReload.disabled=false;
+}
+historyDialog.addEventListener('close',()=>{if(!historyDialog.open)clearHistoryView()});
+function resetHistory(){historyCache.clear();if(historyDialog.open)historyDialog.close();clearHistoryView()}
+function invalidateHistory(id){historyCache.delete(id)}
+function historyCacheSet(id,value){
+  historyCache.delete(id);historyCache.set(id,value);
+  while(historyCache.size>historyCacheLimit)historyCache.delete(historyCache.keys().next().value);
+}
+async function historySnapshot(id,sha,allowMissing=false){
+  if(!sha)return null;
+  if(!/^[0-9a-f]{40}$/i.test(sha))throw Error('Invalid history commit SHA');
+  const file=await request(path(id)+'?ref='+encodeURIComponent(sha),'GET',undefined,allowMissing);
+  if(!file)return null;
+  const raw=decode(file),card=JSON.parse(raw);
+  // Historical data can predate the current schema; never normalize or mutate it.
+  if(!card||typeof card!=='object'||Array.isArray(card)||card.id!==id)throw Error('Historical card identity mismatch');
+  return {raw,card};
+}
+async function loadCardHistory(id){
+  const commits=await request('/commits?sha='+encodeURIComponent(branch)+'&path='+encodeURIComponent('story-cards/'+id+'.json')+'&per_page='+historyDepth);
+  if(!Array.isArray(commits))throw Error('Invalid card history response');
+  const snapshots=new Map();
+  const get=(sha,missing=false)=>{
+    if(!sha)return Promise.resolve(null);
+    if(!snapshots.has(sha))snapshots.set(sha,historySnapshot(id,sha,missing));
+    return snapshots.get(sha);
+  };
+  const result=[];
+  for(const commit of commits.slice(0,historyDepth)){
+    if(!commit||!Array.isArray(commit.parents))throw Error('Invalid card history commit');
+    const after=await get(commit.sha);
+    if(!after)throw Error('Historical version unavailable: '+commit.sha);
+    const parent=commit.parents[0]?.sha||null;
+    const before=await get(parent,true);
+    result.push({sha:commit.sha,date:commit.commit?.committer?.date||commit.commit?.author?.date||'',message:commit.commit?.message||'(No commit message)',before,after,merge:commit.parents.length>1});
+  }
+  return result;
+}
+async function openHistory(force=false){
+  if(!active()||busy||!current?.sha)return;
+  const id=current.id,blob=current.sha,e=epoch,title=$('storyTitle').value;
+  clearHistoryView();const runId=historyRun;
+  const live=()=>historyDialog.open&&epoch===e&&historyRun===runId&&current?.id===id;
+  historyTitle.textContent='Card history — '+title;
+  historyStatus.textContent='Loading committed history…';historyReload.disabled=true;
+  if(!historyDialog.open)historyDialog.showModal();
+  try{
+    await verify();if(!live())return;
+    const cached=historyCache.get(id);
+    let entries;
+    if(!force&&cached?.blob===blob){entries=cached.entries;historyCacheSet(id,cached)}
+    else{entries=await loadCardHistory(id);if(!live())return;historyCacheSet(id,{blob,entries})}
+    if(!live())return;
+    historyEntries=entries;
+    historyStatus.textContent=entries.length?entries.length+' committed change(s) · newest first':'No committed changes found for this file path.';
+    renderHistory();
+  }catch(err){if(live())historyStatus.textContent='History unavailable: '+err.message}
+  finally{if(live())historyReload.disabled=false}
+}
+// Bounded token-level LCS. Preserve exact whitespace and fall back to a
+// changed middle block for unusually large edits rather than freezing the UI.
+function historyDiff(before,after){
+  const tokens=s=>s.match(/[^\S\r\n]+|\r\n|[\r\n]|[^\s]+/gu)||[];
+  const a=tokens(before),b=tokens(after),out=[];
+  const add=(kind,value)=>{if(!value)return;const last=out[out.length-1];if(last?.kind===kind)last.text+=value;else out.push({kind,text:value})};
+  let start=0,end=0;
+  while(start<a.length&&start<b.length&&a[start]===b[start])start++;
+  while(end<a.length-start&&end<b.length-start&&a[a.length-1-end]===b[b.length-1-end])end++;
+  add('same',a.slice(0,start).join(''));
+  const x=a.slice(start,a.length-end),y=b.slice(start,b.length-end);
+  if(!x.length||!y.length||x.length*y.length>200000){
+    add('remove',x.join(''));add('add',y.join(''));
+  }else{
+    const w=y.length+1,dp=new Uint32Array((x.length+1)*w);
+    for(let i=x.length-1;i>=0;i--)for(let j=y.length-1;j>=0;j--)dp[i*w+j]=x[i]===y[j]?1+dp[(i+1)*w+j+1]:Math.max(dp[(i+1)*w+j],dp[i*w+j+1]);
+    let i=0,j=0;
+    while(i<x.length||j<y.length){
+      if(i<x.length&&j<y.length&&x[i]===y[j]){add('same',x[i]);i++;j++}
+      else if(i<x.length&&(j===y.length||dp[(i+1)*w+j]>=dp[i*w+j+1]))add('remove',x[i++]);
+      else add('add',y[j++]);
+    }
+  }
+  if(end)add('same',a.slice(a.length-end).join(''));
+  return out;
+}
+const historyLabels={manuscript:'Manuscript / Original Text',notes:'Notes',title:'Title',story:'Story',type:'Type',status:'Status',parent:'Parent',order:'Order',tags:'Tags',targetEpisodes:'Target Episodes',sourceSeeds:'Source Seeds',version:'Schema version',id:'Card ID'};
+function historyValue(value){
+  if(value===undefined)return '(not present)';
+  if(typeof value==='string')return value;
+  return JSON.stringify(value,null,2);
+}
+function historyFields(before,after){
+  const a=before?.card||{},b=after?.card||{};
+  const keys=[...new Set([...Object.keys(historyLabels),...Object.keys(a),...Object.keys(b)])];
+  return keys.filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])).map(k=>({key:k,label:historyLabels[k]||k,before:historyValue(a[k]),after:historyValue(b[k])}));
+}
+function historyDiffPane(title,parts,side){
+  const wrapper=historyElement('div','','story-history-pane');wrapper.append(historyElement('strong',title));
+  const pre=historyElement('pre');
+  for(const p of parts){
+    if(p.kind==='same')pre.append(document.createTextNode(p.text));
+    else if(p.kind===side){const mark=historyElement('mark',p.text,'story-history-'+side);pre.append(mark)}
+  }
+  if(!pre.textContent)pre.textContent='(empty)';
+  wrapper.append(pre);return wrapper;
+}
+function historyCopyButton(label,value){
+  return historyButton(label,async()=>{
+    const runId=historyRun;
+    try{await navigator.clipboard.writeText(value);if(historyDialog.open&&runId===historyRun)historyStatus.textContent='Copied to clipboard.'}
+    catch{if(historyDialog.open&&runId===historyRun)historyStatus.textContent='Clipboard unavailable. Select and copy the displayed text manually.'}
+  });
+}
+function renderHistory(){
+  historyList.replaceChildren();historyControls.replaceChildren();historyBody.replaceChildren();
+  for(const [i,entry] of historyEntries.entries()){
+    const b=historyButton('',()=>{historySelected=i;historyMode='diff';renderHistory()});
+    b.className='story-history-entry';b.setAttribute('aria-pressed',String(i===historySelected));
+    const date=new Date(entry.date),when=Number.isNaN(date.getTime())?'Unknown date':date.toLocaleString();
+    const changed=historyFields(entry.before,entry.after).map(f=>f.label).join(', ');
+    b.append(historyElement('strong','#'+(i+1)+' · '+when),historyElement('span',entry.message.split('\n')[0]),historyElement('small',entry.sha.slice(0,8)+' · '+(!entry.before?'Created':changed||'No field changes')));
+    historyList.append(b);
+  }
+  const entry=historyEntries[historySelected];if(!entry)return;
+  for(const [value,label] of [['diff','Changes'],['before','Before'],['after','After']]){
+    const b=historyButton(label,()=>{historyMode=value;renderHistory()});b.setAttribute('aria-pressed',String(historyMode===value));historyControls.append(b);
+  }
+  if(entry.merge)historyBody.append(historyElement('p','Merge commit: compared against its first parent.','story-history-hint'));
+  if(historyMode==='diff'){
+    if(!entry.before)historyBody.append(historyElement('p','Card did not exist before this commit.','story-history-hint'));
+    const fields=historyFields(entry.before,entry.after);
+    if(!fields.length)historyBody.append(historyElement('p','No field changes (possibly formatting only).'));
+    for(const f of fields){
+      const section=historyElement('div','','story-history-field');
+      section.append(historyElement('h4',f.label));
+      const panes=historyElement('div','','story-history-panes'),parts=historyDiff(f.before,f.after);
+      panes.append(historyDiffPane('Before',parts,'remove'),historyDiffPane('After',parts,'add'));section.append(panes);historyBody.append(section);
+    }
+  }else{
+    const snapshot=entry[historyMode];
+    if(!snapshot){historyBody.append(historyElement('p','Card did not exist at this revision.'));return}
+    for(const [key,label] of [['manuscript','Manuscript / Original Text'],['notes','Notes']]){
+      const value=snapshot.card[key];if(typeof value!=='string')continue;
+      const section=historyElement('div','','story-history-field');
+      section.append(historyElement('h4',label),historyCopyButton('Copy '+label,value),historyElement('pre',value||'(empty)'));historyBody.append(section);
+    }
+    const raw=historyElement('details');raw.append(historyElement('summary','Full original card JSON'),historyCopyButton('Copy original JSON',snapshot.raw),historyElement('pre',snapshot.raw));historyBody.append(raw);
+  }
+}
+
 export function clearStories(message=''){
-  resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
+  resetHistory();resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;unassignedChapterOnly.checked=false;emptyManuscriptOnly.checked=false;filledManuscriptOnly.checked=false;$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
 function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;renderTags();updateBatch();}
@@ -377,7 +556,7 @@ function validate(c,id){
 }
 function formCard(){const c={version:1,id:current.id};for(const [key,id] of Object.entries(fields))c[key]=['order','targetEpisodes'].includes(key)?Number($(id).value):$(id).value;c.sourceSeeds=[...current.sourceSeeds];return c}
 function dirtyCard(){return !!current&&JSON.stringify(formCard())!==baseline}
-function updateBatch(){updateSeedEditor();renderProvenance();updateManuscriptReader();updateManuscriptCount();loadedCount.textContent='Loaded '+cards.length+' cards';batchCount.textContent='Staged '+pending.size+' cards'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!pending.size&&!dirtyCard());batchDiscard.disabled=busy||(!pending.size&&!dirtyCard());$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha)}
+function updateBatch(){historyTrigger.disabled=busy||!current?.sha;updateSeedEditor();renderProvenance();updateManuscriptReader();updateManuscriptCount();loadedCount.textContent='Loaded '+cards.length+' cards';batchCount.textContent='Staged '+pending.size+' cards'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!pending.size&&!dirtyCard());batchDiscard.disabled=busy||(!pending.size&&!dirtyCard());$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha)}
 function stage(){if(!current)return;if(!$('storyEdit').reportValidity())throw Error('Complete required card fields');const c=validate(formCard(),current.id);validateSourceReferences(c,effectiveCards());if(isAggregate(c)&&(c.manuscript||c.tags))throw Error('Move existing manuscript and tags to Episodes before staging a Chapter or Sequence');const original=originals.get(c.id);if(original&&sameCard(c,original.card)){pending.delete(c.id)}else{pending.set(c.id,{card:c,sha:current.sha})}baseline=JSON.stringify(c);cards=cards.filter(x=>x.id!==c.id);cards.push(c);render();renderTags();updateBatch();status(pending.size+' card(s) staged locally; not committed')}
 function leaveCard(){if(dirtyCard())stage();return true}
 function sortedParentCards(all,type,project,selfId){
@@ -386,9 +565,9 @@ function sortedParentCards(all,type,project,selfId){
   .sort((a,b)=>expected.indexOf(a.type)-expected.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
 }
 function parentOptions(selected=''){const root=$('storyParent');root.replaceChildren(new Option('Unassigned / root',''));const type=$('storyType').value,project=$('storyProject').value;for(const c of sortedParentCards(cards,type,project,current?.id))root.add(new Option(c.title,c.id));if(selected&&!Array.from(root.options).some(o=>o.value===selected)){const opt=new Option('Invalid or missing parent',selected);root.add(opt)}root.value=selected}
-function openCard(c,sha=null){current={id:c.id,sha,type:c.type,sourceSeeds:[...sourceIds(c)]};sourceSearch.value='';sourceSelect.replaceChildren();$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
+function openCard(c,sha=null){if(historyDialog.open){historyDialog.close();clearHistoryView()}current={id:c.id,sha,type:c.type,sourceSeeds:[...sourceIds(c)]};sourceSearch.value='';sourceSelect.replaceChildren();$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
 function render(){syncGraph();const q=$('storySearch').value.trim().toLowerCase(),type=$('storyFilter').value,byId=new Map(cards.map(c=>[c.id,c]));const root=$('storyList');root.replaceChildren();$('storyMetrics').textContent= TYPES.map(t=>t+': '+cards.filter(c=>c.type===t).length).join(' · ')+' · '+cards.filter(c=>c.status==='complete').length+' complete';for(const c of [...cards].sort((a,b)=>a.story.localeCompare(b.story)||TYPES.indexOf(a.type)-TYPES.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title))){if(filledManuscriptOnly.checked&&(!isSeed(c)||c.manuscript.trim()==='')||emptyManuscriptOnly.checked&&(!isSeed(c)||c.manuscript.trim()!=='')||unassignedChapterOnly.checked&&(c.type!=='episode'||hasAssignedChapter(c,byId))||unlinkedOnly.checked&&(!isSeed(c)||derivedEpisodes(c.id,cards).length)||type&&type!==c.type||q&&!Object.values(c).join(' ').toLowerCase().includes(q)||!graphAllows(c.id))continue;const b=document.createElement('button');b.type='button';b.className='search-result';const title=document.createElement('span');title.className='result-title';title.textContent=c.title;const meta=document.createElement('span');meta.className='result-meta';meta.textContent=c.story+' · '+c.type+' · '+c.order+' · '+c.status+(c.type==='episode'&&sourceIds(c).length?' · '+sourceIds(c).length+' sources':isSeed(c)?' · '+derivedEpisodes(c.id,cards).length+' derived':'')+(pending.has(c.id)?' · STAGED':'');const length=document.createElement('span');length.className='result-meta';length.dataset.cardId=c.id;length.textContent=cardLengthText(c);b.append(title,meta,length);b.onclick=()=>editCard(c.id);root.append(b)}}
-async function refresh(){await verify();const root=await request('/contents'+ref());if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+ref()):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+ref());const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('');void ensureDaily(true)}
+async function refresh(){resetHistory();await verify();const root=await request('/contents'+ref());if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+ref()):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+ref());const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('');void ensureDaily(true)}
 async function loadRepository(api){
   if(busy||((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and reload repository?')))return;
   const name=$('storyRepo').value.trim();
@@ -489,7 +668,7 @@ batchCommit.onclick=()=>run(async()=>{
   const commit=await request('/git/commits','POST',{message:'Update '+entries.length+' story card(s)',tree:next.sha,parents:[head]});
   await verify();
   await request('/git/refs/heads/'+branch.split('/').map(encodeURIComponent).join('/'),'PATCH',{sha:commit.sha,force:false});
-  for(let i=0;i<entries.length;i++){const c=entries[i].card,sha=tree[i].sha;originals.set(c.id,{card:c,sha});if(current?.id===c.id)current.sha=sha}
+  for(let i=0;i<entries.length;i++){const c=entries[i].card,sha=tree[i].sha;originals.set(c.id,{card:c,sha});invalidateHistory(c.id);if(current?.id===c.id)current.sha=sha}
   pending.clear();render();renderTags();updateBatch();status('Private commit: '+commit.sha+' · '+entries.length+' cards');
 });
 batchDiscard.onclick=()=>run(async()=>{if(!window.confirm('Discard all staged and unstaged Story Card changes?'))return;pending.clear();current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent='';await refresh()});
