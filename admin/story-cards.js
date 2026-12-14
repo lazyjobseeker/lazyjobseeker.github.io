@@ -276,7 +276,7 @@ function writingBuffer(total,baseline,day){return total-baseline-dailyGoal*buffe
 function bufferScale(value){return Math.max(dailyGoal*2,Math.ceil(Math.max(0,value)/dailyGoal)*dailyGoal)}
 let dailyBaseline=null,dailyDay='',dailyLoading=false,dailyError=false,dailyTimer=null;
 function localMidnight(){const d=new Date();d.setHours(0,0,0,0);return d}
-function storyTotals(all){const totals=new Map();for(const c of all){if(isSeed(c))continue;const story=c.story.trim()||'Unassigned';totals.set(story,(totals.get(story)||0)+countChars(c.manuscript))}return totals}
+function storyTotals(all){const totals=new Map();for(const c of all){if(isSeed(c))continue;const story=c.story.trim()||'Unassigned';const excluded=c.type==='episode'&&tagParts(c.tags).some(t=>tagKey(t)===tagKey('AI 제안'));totals.set(story,(totals.get(story)||0)+(excluded?0:countChars(c.manuscript)))}return totals}
 function resetDaily(){clearTimeout(dailyTimer);dailyTimer=null;dailyBaseline=null;dailyDay='';dailyLoading=false;dailyError=false}
 function scheduleDaily(){clearTimeout(dailyTimer);const next=localMidnight();next.setDate(next.getDate()+1);dailyTimer=setTimeout(()=>{if(active()&&!$('storyWorkspace').hidden)ensureDaily(true)},Math.max(1000,next-Date.now()+100))}
 async function ensureDaily(force=false){
