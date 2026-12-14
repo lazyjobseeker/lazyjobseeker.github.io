@@ -10,6 +10,7 @@ const fields={story:'storyProject',title:'storyTitle',type:'storyType',parent:'s
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 let adminApi=null,base=null,branch=null,repoId=null,epoch=0,busy=false,cards=[],current=null,baseline=null;
 const pending=new Map(), originals=new Map();
+let storyCommitDialog=null;
 // Optional v1 field. Only Episodes may carry nonempty sourceSeeds.
 function sourceIds(c){return c?.sourceSeeds??[]}
 function validateSourceIds(c){
@@ -547,6 +548,7 @@ function renderHistory(){
 }
 
 export function clearStories(message=''){
+  if(storyCommitDialog?.open)storyCommitDialog.close('cancel');
   exitStoryFullscreen(false);resetHistory();resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;unassignedChapterOnly.checked=false;emptyManuscriptOnly.checked=false;filledManuscriptOnly.checked=false;aiDraftedOnly.checked=false;$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
@@ -700,6 +702,24 @@ async function commitStoryEntries(entries,{singleEpisode=false}={}){
 function canCommitCurrentEpisode(){
  return !!current&&formCard().type==='episode'&&(dirtyCard()||pending.has(current.id)||!current.sha);
 }
+// Browser-native confirm can leave native fullscreen. Keep the confirmation
+// inside the editor's top layer while editing fullscreen.
+function confirmEpisodeCommit(message){
+  if(!storyFullscreenActive())return Promise.resolve(window.confirm(message));
+  return new Promise((resolve,reject)=>{
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-label','Confirm Episode commit');
+    const description=document.createElement('p');description.style.whiteSpace='pre-wrap';description.textContent=message;
+    const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;justify-content:flex-end';
+    const cancel=document.createElement('button'),confirm=document.createElement('button');
+    cancel.type=confirm.type='button';cancel.textContent='Cancel';confirm.textContent='Commit';cancel.autofocus=true;
+    cancel.onclick=()=>dialog.close('cancel');confirm.onclick=()=>dialog.close('confirm');
+    actions.append(cancel,confirm);dialog.append(description,actions);storyEditorForm.append(dialog);storyCommitDialog=dialog;
+    const cleanup=()=>{if(storyCommitDialog===dialog)storyCommitDialog=null;dialog.remove()};
+    dialog.addEventListener('close',()=>{const accepted=dialog.returnValue==='confirm';cleanup();resolve(accepted)},{once:true});
+    try{dialog.showModal()}catch(err){cleanup();reject(err)}
+  });
+}
 function commitCurrentEpisode(){return run(async()=>{
   if(!canCommitCurrentEpisode())return;
   if(dirtyCard()||!pending.has(current.id))stage();
@@ -707,7 +727,9 @@ function commitCurrentEpisode(){return run(async()=>{
   if(!entry)return status('No changes to this Episode');
   if(entry.card.type!=='episode')throw Error('Single-card commit is available for Episodes only.');
   const others=pending.size-1;
-  if(!window.confirm('Commit only this private Episode?\n\n'+entry.card.title+(others?'\n\n'+others+' other staged card(s) will remain staged.':'')))return;
+  const e=epoch;
+  if(!await confirmEpisodeCommit('Commit only this private Episode?\n\n'+entry.card.title+(others?'\n\n'+others+' other staged card(s) will remain staged.':'')))return;
+  if(e!==epoch||current?.id!==entry.card.id)return;
   await commitStoryEntries([entry],{singleEpisode:true});
 })}
 batchCommit.onclick=()=>run(async()=>{
