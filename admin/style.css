@@ -128,3 +128,34 @@ html[data-theme="dark"] .story-history-dialog button[aria-pressed=true]{outline-
 html[data-theme="dark"] .story-history-remove{background:#57272d;color:#ffb9bd}
 html[data-theme="dark"] .story-history-add{background:#18472e;color:#b8f4cb}
 @media(max-width:650px){.story-history-panes{grid-template-columns:minmax(0,1fr)}}
+
+
+/* AI-drafted sections are visual annotations only; the stored manuscript is unchanged. */
+.story-episode-segment.story-episode-ai{display:block;margin:8px 0;padding:7px 10px;border-inline-start:3px solid #b79445;background:#b794450b;white-space:pre-wrap}
+.story-ai-marker{display:block;margin:0 0 6px;color:#795813;font:600 12px/1.4 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere}
+html[data-theme="dark"] .story-episode-segment.story-episode-ai{border-inline-start-color:#d8bd71;background:#d8bd7110}
+html[data-theme="dark"] .story-ai-marker{color:#e6c97f}
+
+/* Keep the standard form flow when not expanded. */
+.story-fullscreen-side{display:contents}
+.story-fullscreen-open{font-size:13px;padding:5px 10px;margin:0 0 6px 6px}
+body.story-editor-fullscreen-active{overflow:hidden}
+#storyEdit.story-editor-expanded{position:fixed;inset:0;z-index:1100;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:12px;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,3fr);grid-template-rows:auto minmax(0,1fr);gap:10px;background:#fff;color:#18202b;overflow:hidden}
+#storyEdit.story-editor-expanded> :not(.story-fullscreen-toolbar):not(.story-fullscreen-manuscript):not(.story-fullscreen-side):not(dialog){display:none!important}
+#storyEdit.story-editor-expanded .story-fullscreen-toolbar{grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0;border-bottom:1px solid #d0d5dd;padding-bottom:6px;flex-wrap:wrap}
+.story-fullscreen-title{flex:1;min-width:0;overflow-wrap:anywhere}
+.story-fullscreen-status{font-size:12px;max-width:35%;overflow-wrap:anywhere;color:#526174}
+#storyEdit.story-editor-expanded .story-fullscreen-toolbar button{margin:0;white-space:normal}
+#storyEdit.story-editor-expanded .story-fullscreen-manuscript{grid-column:1;grid-row:2;display:flex;flex-direction:column;min-width:0;min-height:0;margin:0;overflow:hidden}
+#storyEdit.story-editor-expanded .story-fullscreen-side{grid-column:2;grid-row:2;display:grid;grid-template-rows:minmax(0,4fr) minmax(0,3fr) minmax(0,3fr);gap:8px;min-width:0;min-height:0;overflow:hidden}
+#storyEdit.story-editor-expanded .story-fullscreen-notes{grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;margin:0;overflow:hidden}
+#storyEdit.story-editor-expanded :is(#storyManuscript,#storyNotes,.story-manuscript-reader){flex:1 1 0;min-height:0;height:0;max-height:none;width:100%;resize:none;overflow:auto}
+#storyEdit.story-editor-expanded .editor-body-heading{flex:none;flex-wrap:wrap}
+#storyEdit.story-editor-expanded .story-fullscreen-tags{grid-row:2}
+#storyEdit.story-editor-expanded .story-fullscreen-sources{grid-row:3}
+#storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources){min-height:0;min-width:0;overflow:auto;margin:0;border:1px solid #d0d5dd;border-radius:6px;padding:8px;overflow-wrap:anywhere}
+#storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources) button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+html[data-theme="dark"] #storyEdit.story-editor-expanded{background:var(--admin-panel);color:var(--admin-text)}
+html[data-theme="dark"] #storyEdit.story-editor-expanded :is(.story-fullscreen-toolbar,.story-fullscreen-tags,.story-fullscreen-sources){border-color:var(--admin-border)}
+html[data-theme="dark"] .story-fullscreen-status{color:var(--admin-muted)}
+@media(max-width:700px){#storyEdit.story-editor-expanded{padding:6px;gap:6px;grid-template-columns:minmax(0,7fr) minmax(0,3fr)}#storyEdit.story-editor-expanded .story-fullscreen-side{gap:4px}#storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources){padding:4px}#storyEdit.story-editor-expanded .story-fullscreen-toolbar button{font-size:12px;padding:5px}#storyEdit.story-editor-expanded .story-fullscreen-status{max-width:100%;flex-basis:100%}}
