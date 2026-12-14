@@ -869,7 +869,7 @@ storyPrev.onclick=()=>navigateEpisode('prev');storyNext.onclick=()=>navigateEpis
 const storyFullToolbar=document.createElement('div');storyFullToolbar.className='story-fullscreen-toolbar';storyFullToolbar.hidden=true;
 const storyFullTitle=document.createElement('strong');storyFullTitle.className='story-fullscreen-title';
 const storyFullStatus=document.createElement('span');storyFullStatus.className='story-fullscreen-status';storyFullStatus.setAttribute('role','status');
-const storyFullExit=document.createElement('button');storyFullExit.type='button';storyFullExit.textContent='Exit fullscreen';storyFullExit.className='story-fullscreen-exit';
+const storyFullExit=document.createElement('button');storyFullExit.type='button';storyFullExit.textContent='Exit fullscreen';storyFullExit.className='story-fullscreen-exit';storyFullExit.title='Exit fullscreen (Esc)';storyFullExit.setAttribute('aria-keyshortcuts','Escape');
 storyFullToolbar.append(storyFullTitle,storyFullStatus,storyFullExit);storyEditorForm.prepend(storyFullToolbar);
 const storyFullSide=document.createElement('div');storyFullSide.className='story-fullscreen-side';
 notesLabel.before(storyFullSide);storyFullSide.append(notesLabel,tagPicker,provenance);
@@ -907,7 +907,13 @@ function exitStoryFullscreen(restoreFocus=true){
 }
 storyFullOpen.onclick=enterStoryFullscreen;storyFullExit.onclick=()=>exitStoryFullscreen();
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement===storyEditorForm){storyFullNative=true}else if(storyFullNative){exitStoryFullscreen()}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&storyFullscreenActive()&&!document.querySelector('dialog[open]')){e.preventDefault();exitStoryFullscreen()}});
+// Capture Escape before focused editor controls can consume it. Browsers
+// that reserve Escape for native fullscreen are handled by fullscreenchange.
+function handleStoryFullscreenEscape(e){
+ if((e.key!=='Escape'&&e.key!=='Esc')||!storyFullscreenActive()||e.isComposing||e.keyCode===229||e.repeat||document.querySelector('dialog[open]'))return;
+ e.preventDefault();e.stopPropagation();exitStoryFullscreen();
+}
+window.addEventListener('keydown',handleStoryFullscreenEscape,true);
 storyEditorForm.addEventListener('invalid',()=>{if(storyFullscreenActive())exitStoryFullscreen(false)},true);
 if(window.MutationObserver){
  const storyFullObserver=new MutationObserver(()=>syncStoryFullscreen());
