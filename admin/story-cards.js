@@ -654,18 +654,26 @@ createEpisodeButton.onclick=()=>{
 $('storyEdit').addEventListener('input',updateBatch);
 $('storyEdit').addEventListener('change',updateBatch);
 $('storyEdit').onsubmit=e=>{e.preventDefault();if(!busy)try{stage()}catch(err){status(err.message)}};
-batchCommit.onclick=()=>run(async()=>{
-  if(dirtyCard())stage();
-  if(!pending.size)return status('No staged changes');
-  for(const c of cards){if(c.parent){const p=cards.find(x=>x.id===c.parent);if(!p||p.story!==c.story||!((c.type==='sequence'&&p.type==='chapter')||(c.type==='episode'&&['chapter','sequence'].includes(p.type))))throw Error('Invalid parent for '+c.title)}}
-  for(const c of cards)validateSourceReferences(c,cards);
-  const entries=[...pending.values()];
-  if(!window.confirm('Commit '+entries.length+' private Story Cards in ONE commit?\n\n'+entries.map(x=>x.card.title).join('\n')))return;
+async function validateSingleEpisodeParent(card,head){
+  if(card.type!=='episode')throw Error('Single-card commit is available for Episodes only.');
+  if(originals.has(card.id)&&originals.get(card.id).card.type!=='episode')throw Error('Commit card type conversions using Review & commit all.');
+  if(!card.parent)return;
+  const query='?ref='+encodeURIComponent(head);
+  const load=async id=>{const f=await request(path(id)+query,'GET',undefined,true);return f?validate(JSON.parse(decode(f)),id):null};
+  const parent=await load(card.parent);
+  if(!parent||parent.story!==card.story||!['chapter','sequence'].includes(parent.type))throw Error('Parent is missing or incompatible in the committed repository. Commit the required parent changes together using Review & commit all.');
+  if(parent.type==='sequence'&&parent.parent){
+    const chapter=await load(parent.parent);
+    if(!chapter||chapter.type!=='chapter'||chapter.story!==card.story)throw Error('Parent Sequence has an invalid committed Chapter. Commit the required hierarchy changes together.');
+  }
+}
+async function commitStoryEntries(entries,{singleEpisode=false}={}){
   await verify();
   const branchRef='/git/ref/heads/'+branch.split('/').map(encodeURIComponent).join('/');
   const head=(await request(branchRef)).object.sha;
   const parent=await request('/git/commits/'+head);
   const tree=[];
+  if(singleEpisode)await validateSingleEpisodeParent(entries[0].card,head);
   // Verify referenced Seed types at the same remote head used for this commit.
   const stagedById=new Map(entries.map(x=>[x.card.id,x.card]));
   const referenced=new Set(entries.flatMap(x=>sourceIds(x.card)));
@@ -686,7 +694,30 @@ batchCommit.onclick=()=>run(async()=>{
   await verify();
   await request('/git/refs/heads/'+branch.split('/').map(encodeURIComponent).join('/'),'PATCH',{sha:commit.sha,force:false});
   for(let i=0;i<entries.length;i++){const c=entries[i].card,sha=tree[i].sha;originals.set(c.id,{card:c,sha});invalidateHistory(c.id);if(current?.id===c.id)current.sha=sha}
-  pending.clear();render();renderTags();updateBatch();status('Private commit: '+commit.sha+' · '+entries.length+' cards');
+  for(const {card} of entries)pending.delete(card.id);
+  render();renderTags();updateBatch();status('Private commit: '+commit.sha+' · '+entries.length+' card(s)'+(pending.size?' · '+pending.size+' other card(s) remain staged':''));
+}
+function canCommitCurrentEpisode(){
+ return !!current&&formCard().type==='episode'&&(dirtyCard()||pending.has(current.id)||!current.sha);
+}
+function commitCurrentEpisode(){return run(async()=>{
+  if(!canCommitCurrentEpisode())return;
+  if(dirtyCard()||!pending.has(current.id))stage();
+  const entry=pending.get(current.id);
+  if(!entry)return status('No changes to this Episode');
+  if(entry.card.type!=='episode')throw Error('Single-card commit is available for Episodes only.');
+  const others=pending.size-1;
+  if(!window.confirm('Commit only this private Episode?\n\n'+entry.card.title+(others?'\n\n'+others+' other staged card(s) will remain staged.':'')))return;
+  await commitStoryEntries([entry],{singleEpisode:true});
+})}
+batchCommit.onclick=()=>run(async()=>{
+  if(dirtyCard())stage();
+  if(!pending.size)return status('No staged changes');
+  for(const c of cards){if(c.parent){const p=cards.find(x=>x.id===c.parent);if(!p||p.story!==c.story||!((c.type==='sequence'&&p.type==='chapter')||(c.type==='episode'&&['chapter','sequence'].includes(p.type))))throw Error('Invalid parent for '+c.title)}}
+  for(const c of cards)validateSourceReferences(c,cards);
+  const entries=[...pending.values()];
+  if(!window.confirm('Commit '+entries.length+' private Story Cards in ONE commit?\n\n'+entries.map(x=>x.card.title).join('\n')))return;
+  await commitStoryEntries(entries);
 });
 batchDiscard.onclick=()=>run(async()=>{if(!window.confirm('Discard all staged and unstaged Story Card changes?'))return;pending.clear();current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent='';await refresh()});
 $('logout').addEventListener('click',e=>{if((pending.size||dirtyCard())&&!window.confirm('Log out and discard all uncommitted Story Card drafts?')){e.preventDefault();e.stopImmediatePropagation()}},true);
@@ -781,6 +812,8 @@ document.addEventListener('fullscreenchange',()=>cy?.resize());document.addEvent
 
 // Fullscreen editing uses the same form controls and staging flow, not a copy.
 const storyEditorForm=$('storyEdit'),storyStageButton=$('storySave');
+const storySingleCommit=document.createElement('button');storySingleCommit.type='button';storySingleCommit.textContent='Commit this Episode';storySingleCommit.title='Commit only the current Episode; other staged cards remain staged';storySingleCommit.hidden=true;storySingleCommit.disabled=true;storyStageButton.after(storySingleCommit);storySingleCommit.onclick=commitCurrentEpisode;
+const storySingleCommitHome=document.createComment('original single commit button position');storySingleCommit.before(storySingleCommitHome);
 const storyFullOpen=document.createElement('button');storyFullOpen.type='button';storyFullOpen.className='story-fullscreen-open';storyFullOpen.textContent='⛶ Fullscreen editor';storyFullOpen.setAttribute('aria-expanded','false');historyTrigger.after(storyFullOpen);
 const storyEpisodeNav=document.createElement('span');storyEpisodeNav.className='story-episode-nav';storyEpisodeNav.setAttribute('role','group');storyEpisodeNav.setAttribute('aria-label','Navigate Episodes in narrative order');
 const storyPrev=document.createElement('button'),storyNext=document.createElement('button');
@@ -824,6 +857,7 @@ let storyFullNative=false;
 function storyFullscreenActive(){return storyEditorForm.classList.contains('story-editor-expanded')}
 function syncStoryFullscreen(){
  storyFullOpen.disabled=busy||!current||storyEditorForm.hidden;storyFullExit.disabled=false;syncEpisodeNav();
+ storySingleCommit.hidden=!current||formCard().type!=='episode';storySingleCommit.disabled=busy||storyEditorForm.hidden||!canCommitCurrentEpisode();
  storyFullTitle.textContent=current?($('storyTitle').value||'Untitled card'):'';
  const statusText=$('storyStatus').textContent||'';
  storyFullStatus.textContent=storyFullscreenActive()?(statusText|| (current&&dirtyCard()?'Unstaged changes':'Ready')):'';
@@ -836,7 +870,7 @@ function focusStoryFullscreen(){
 function enterStoryFullscreen(){
  if(busy||!current||storyEditorForm.hidden||storyFullscreenActive())return;
  storyFullNative=false;storyEditorForm.classList.add('story-editor-expanded');document.body.classList.add('story-editor-fullscreen-active');
- storyFullToolbar.hidden=false;storyFullOpen.setAttribute('aria-expanded','true');storyFullToolbar.insertBefore(storyEpisodeNav,storyFullStatus);storyFullToolbar.insertBefore(storyStageButton,storyFullExit);
+ storyFullToolbar.hidden=false;storyFullOpen.setAttribute('aria-expanded','true');storyFullToolbar.insertBefore(storyEpisodeNav,storyFullStatus);storyFullToolbar.insertBefore(storyStageButton,storyFullExit);storyFullToolbar.insertBefore(storySingleCommit,storyFullExit);
  syncStoryFullscreen();floatSync();focusStoryFullscreen();
  if(storyEditorForm.requestFullscreen&&!document.fullscreenElement){
   try{Promise.resolve(storyEditorForm.requestFullscreen()).then(()=>{if(storyFullscreenActive()&&document.fullscreenElement===storyEditorForm)storyFullNative=true;else if(!storyFullscreenActive()&&document.fullscreenElement===storyEditorForm)document.exitFullscreen().catch(()=>{})}).catch(()=>{})}catch{}
@@ -845,7 +879,7 @@ function enterStoryFullscreen(){
 function exitStoryFullscreen(restoreFocus=true){
  if(!storyFullscreenActive())return;
  storyEditorForm.classList.remove('story-editor-expanded');document.body.classList.remove('story-editor-fullscreen-active');
- storyStageHome.after(storyStageButton);storyNavHome.after(storyEpisodeNav);storyFullToolbar.hidden=true;storyFullOpen.setAttribute('aria-expanded','false');storyFullNative=false;
+ storyStageHome.after(storyStageButton);storySingleCommitHome.after(storySingleCommit);storyNavHome.after(storyEpisodeNav);storyFullToolbar.hidden=true;storyFullOpen.setAttribute('aria-expanded','false');storyFullNative=false;
  if(document.fullscreenElement===storyEditorForm)document.exitFullscreen().catch(()=>{});
  floatSync();if(restoreFocus&&!storyEditorForm.hidden)storyFullOpen.focus({preventScroll:true});
 }
