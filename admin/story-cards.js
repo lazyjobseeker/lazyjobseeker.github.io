@@ -537,7 +537,7 @@ export function clearStories(message=''){
   resetHistory();resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;unassignedChapterOnly.checked=false;emptyManuscriptOnly.checked=false;filledManuscriptOnly.checked=false;aiDraftedOnly.checked=false;$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
-function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;renderTags();updateBatch();}
+function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;floatToggle.disabled=value||reducedMotion.matches;renderTags();updateBatch();floatSync()}
 async function run(fn){if(busy)return;const e=epoch;setBusy(true);try{await fn()}catch(err){if(e===epoch)status(err.message)}finally{if(e===epoch)setBusy(false)}}
 async function request(suffix='',method='GET',body,allowMissing=false){
   if(!active())throw Error('Admin login required');const e=epoch;
@@ -745,7 +745,7 @@ function floatInit(graph){
  floatSync();
 }
 floatToggle.onchange=()=>{try{localStorage.setItem(floatKey,floatToggle.checked?'on':'off')}catch{}if(!floatToggle.checked)floatRestore();floatSync()};
-function floatMotionChange(){floatToggle.disabled=reducedMotion.matches;floatLabel.title=reducedMotion.matches?'Paused by system reduced-motion preference':'Subtle motion around the graph layout';if(reducedMotion.matches)floatRestore();floatSync()}
+function floatMotionChange(){floatToggle.disabled=busy||reducedMotion.matches;floatLabel.title=reducedMotion.matches?'Paused by system reduced-motion preference':'Subtle motion around the graph layout';if(reducedMotion.matches)floatRestore();floatSync()}
 if(reducedMotion.addEventListener)reducedMotion.addEventListener('change',floatMotionChange);else reducedMotion.addListener(floatMotionChange);
 floatMotionChange();
 canvas.addEventListener('pointerdown',e=>{floatPointers.add(e.pointerId);floatSync()},true);
