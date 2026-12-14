@@ -51,6 +51,17 @@ function isAggregate(c){return c?.type==='chapter'||c?.type==='sequence'}
 function effectiveCards(){if(!current)return cards;const live=formCard();return [...cards.filter(c=>c.id!==live.id),live]}
 function orderedChildren(c,all){return all.filter(x=>x.parent===c.id&&x.story===c.story&&(c.type==='chapter'?['sequence','episode'].includes(x.type):x.type==='episode')).sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id))}
 function episodeChildren(c,all=effectiveCards()){return orderedChildren(c,all).flatMap(x=>x.type==='episode'?[x]:episodeChildren(x,all))}
+
+// Narrative navigation uses the same ordering and hierarchy as the Chapter preview.
+function narrativeEpisodes(story,all){
+ const chapters=all.filter(c=>c.type==='chapter'&&c.story===story&&!c.parent).sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));
+ return chapters.flatMap(chapter=>episodeChildren(chapter,all));
+}
+function episodeNeighbors(c,all){
+ if(c?.type!=='episode')return {prev:null,next:null};
+ const episodes=narrativeEpisodes(c.story,all),i=episodes.findIndex(ep=>ep.id===c.id);
+ return i<0?{prev:null,next:null}:{prev:episodes[i-1]||null,next:episodes[i+1]||null};
+}
 function displayedTags(c,all=effectiveCards()){return isAggregate(c)?uniqueStoryTags(episodeChildren(c,all).flatMap(x=>tagParts(x.tags))):uniqueStoryTags(tagParts(c.tags))}
 function displayedManuscript(c,all=effectiveCards()){return isAggregate(c)?episodeChildren(c,all).map(x=>x.manuscript).join(''):c.manuscript}
 function tagCatalog(seedScope=isSeed(current?formCard():null)){const map=new Map();for(const c of effectiveCards().filter(c=>!isAggregate(c)&&sameTagScope(c,seedScope)))for(const t of uniqueStoryTags(tagParts(c.tags))){const k=tagKey(t);if(!map.has(k))map.set(k,{tag:t,count:0});map.get(k).count++}if(current&&!isAggregate(formCard())&&sameTagScope(formCard(),seedScope))for(const t of tagParts(tagField.value)){const k=tagKey(t);if(!map.has(k))map.set(k,{tag:t,count:0})}return map}
@@ -771,6 +782,27 @@ document.addEventListener('fullscreenchange',()=>cy?.resize());document.addEvent
 // Fullscreen editing uses the same form controls and staging flow, not a copy.
 const storyEditorForm=$('storyEdit'),storyStageButton=$('storySave');
 const storyFullOpen=document.createElement('button');storyFullOpen.type='button';storyFullOpen.className='story-fullscreen-open';storyFullOpen.textContent='⛶ Fullscreen editor';storyFullOpen.setAttribute('aria-expanded','false');historyTrigger.after(storyFullOpen);
+const storyEpisodeNav=document.createElement('span');storyEpisodeNav.className='story-episode-nav';storyEpisodeNav.setAttribute('role','group');storyEpisodeNav.setAttribute('aria-label','Navigate Episodes in narrative order');
+const storyPrev=document.createElement('button'),storyNext=document.createElement('button');
+for(const [button,label] of [[storyPrev,'Prev'],[storyNext,'Next']]){button.type='button';button.className='story-fullscreen-open';button.textContent=label;button.disabled=true}
+storyEpisodeNav.append(storyPrev,storyNext);
+storyFullOpen.after(storyEpisodeNav);
+const storyNavHome=document.createComment('original episode navigation position');storyEpisodeNav.before(storyNavHome);
+function syncEpisodeNav(){
+ const c=current?formCard():null,{prev,next}=episodeNeighbors(c,effectiveCards());
+ for(const [button,target,label] of [[storyPrev,prev,'Previous'],[storyNext,next,'Next']]){
+  button.disabled=busy||!target||storyEditorForm.hidden;
+  button.title=target?label+' Episode: '+target.title:(c?.type==='episode'?'No '+label.toLowerCase()+' Episode in assigned narrative order':'Select an Episode to navigate');
+  button.setAttribute('aria-label',button.title);
+ }
+}
+function navigateEpisode(direction){
+ if(busy||!current)return;
+ const target=episodeNeighbors(formCard(),effectiveCards())[direction];
+ if(target)void editCard(target.id);
+}
+storyPrev.onclick=()=>navigateEpisode('prev');storyNext.onclick=()=>navigateEpisode('next');
+
 const storyFullToolbar=document.createElement('div');storyFullToolbar.className='story-fullscreen-toolbar';storyFullToolbar.hidden=true;
 const storyFullTitle=document.createElement('strong');storyFullTitle.className='story-fullscreen-title';
 const storyFullStatus=document.createElement('span');storyFullStatus.className='story-fullscreen-status';storyFullStatus.setAttribute('role','status');
@@ -783,7 +815,7 @@ const storyStageHome=document.createComment('original stage button position');st
 let storyFullNative=false;
 function storyFullscreenActive(){return storyEditorForm.classList.contains('story-editor-expanded')}
 function syncStoryFullscreen(){
- storyFullOpen.disabled=busy||!current||storyEditorForm.hidden;storyFullExit.disabled=false;
+ storyFullOpen.disabled=busy||!current||storyEditorForm.hidden;storyFullExit.disabled=false;syncEpisodeNav();
  storyFullTitle.textContent=current?($('storyTitle').value||'Untitled card'):'';
  const statusText=$('storyStatus').textContent||'';
  storyFullStatus.textContent=storyFullscreenActive()?(statusText|| (current&&dirtyCard()?'Unstaged changes':'Ready')):'';
@@ -796,7 +828,7 @@ function focusStoryFullscreen(){
 function enterStoryFullscreen(){
  if(busy||!current||storyEditorForm.hidden||storyFullscreenActive())return;
  storyFullNative=false;storyEditorForm.classList.add('story-editor-expanded');document.body.classList.add('story-editor-fullscreen-active');
- storyFullToolbar.hidden=false;storyFullOpen.setAttribute('aria-expanded','true');storyFullToolbar.insertBefore(storyStageButton,storyFullExit);
+ storyFullToolbar.hidden=false;storyFullOpen.setAttribute('aria-expanded','true');storyFullToolbar.insertBefore(storyEpisodeNav,storyFullStatus);storyFullToolbar.insertBefore(storyStageButton,storyFullExit);
  syncStoryFullscreen();floatSync();focusStoryFullscreen();
  if(storyEditorForm.requestFullscreen&&!document.fullscreenElement){
   try{Promise.resolve(storyEditorForm.requestFullscreen()).then(()=>{if(storyFullscreenActive()&&document.fullscreenElement===storyEditorForm)storyFullNative=true;else if(!storyFullscreenActive()&&document.fullscreenElement===storyEditorForm)document.exitFullscreen().catch(()=>{})}).catch(()=>{})}catch{}
@@ -805,7 +837,7 @@ function enterStoryFullscreen(){
 function exitStoryFullscreen(restoreFocus=true){
  if(!storyFullscreenActive())return;
  storyEditorForm.classList.remove('story-editor-expanded');document.body.classList.remove('story-editor-fullscreen-active');
- storyStageHome.after(storyStageButton);storyFullToolbar.hidden=true;storyFullOpen.setAttribute('aria-expanded','false');storyFullNative=false;
+ storyStageHome.after(storyStageButton);storyNavHome.after(storyEpisodeNav);storyFullToolbar.hidden=true;storyFullOpen.setAttribute('aria-expanded','false');storyFullNative=false;
  if(document.fullscreenElement===storyEditorForm)document.exitFullscreen().catch(()=>{});
  floatSync();if(restoreFocus&&!storyEditorForm.hidden)storyFullOpen.focus({preventScroll:true});
 }
