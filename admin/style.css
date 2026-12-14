@@ -158,4 +158,14 @@ body.story-editor-fullscreen-active{overflow:hidden}
 html[data-theme="dark"] #storyEdit.story-editor-expanded{background:var(--admin-panel);color:var(--admin-text)}
 html[data-theme="dark"] #storyEdit.story-editor-expanded :is(.story-fullscreen-toolbar,.story-fullscreen-tags,.story-fullscreen-sources){border-color:var(--admin-border)}
 html[data-theme="dark"] .story-fullscreen-status{color:var(--admin-muted)}
-@media(max-width:700px){#storyEdit.story-editor-expanded{padding:6px;gap:6px;grid-template-columns:minmax(0,7fr) minmax(0,3fr)}#storyEdit.story-editor-expanded .story-fullscreen-side{gap:4px}#storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources){padding:4px}#storyEdit.story-editor-expanded .story-fullscreen-toolbar button{font-size:12px;padding:5px}#storyEdit.story-editor-expanded .story-fullscreen-status{max-width:100%;flex-basis:100%}}
+/* Full-width, vertically scrollable editing on narrow screens and landscape phones. */
+@media(max-width:700px),(max-width:1000px) and (hover:none) and (pointer:coarse){
+  #storyEdit.story-editor-expanded{padding:6px;gap:8px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;align-content:start;overflow-x:hidden;overflow-y:auto}
+  #storyEdit.story-editor-expanded .story-fullscreen-toolbar{position:sticky;top:0;z-index:1;background:inherit}
+  #storyEdit.story-editor-expanded .story-fullscreen-manuscript{grid-column:1;grid-row:2;height:70vh;height:70dvh;min-height:16rem}
+  #storyEdit.story-editor-expanded .story-fullscreen-side{grid-column:1;grid-row:3;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;gap:8px;overflow:visible}
+  #storyEdit.story-editor-expanded .story-fullscreen-notes{height:35vh;height:35dvh;min-height:14rem}
+  #storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources){padding:8px;overflow:visible}
+  #storyEdit.story-editor-expanded .story-fullscreen-toolbar button{font-size:12px;padding:5px}
+  #storyEdit.story-editor-expanded .story-fullscreen-status{max-width:100%;flex-basis:100%}
+}
