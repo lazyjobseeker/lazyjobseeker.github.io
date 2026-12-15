@@ -63,6 +63,12 @@ function episodeNeighbors(c,all){
  const episodes=narrativeEpisodes(c.story,all),i=episodes.findIndex(ep=>ep.id===c.id);
  return i<0?{prev:null,next:null}:{prev:episodes[i-1]||null,next:episodes[i+1]||null};
 }
+// Up navigation follows the current form's immediate, valid narrative parent.
+function narrativeParent(c,all){
+ if(!c?.parent||!['episode','sequence'].includes(c.type))return null;
+ const p=all.find(x=>x.id===c.parent&&x.id!==c.id&&x.story===c.story);
+ return p&&(p.type==='chapter'||(c.type==='episode'&&p.type==='sequence'))?p:null;
+}
 function displayedTags(c,all=effectiveCards()){return isAggregate(c)?uniqueStoryTags(episodeChildren(c,all).flatMap(x=>tagParts(x.tags))):uniqueStoryTags(tagParts(c.tags))}
 function parseManuscriptAnnotations(raw){
  const marker=/<!-- @note(?=\s|-->|$)/g,ranges=[];let clean='',cursor=0,match;
@@ -931,19 +937,24 @@ const storyEditorForm=$('storyEdit'),storyStageButton=$('storySave');
 const storySingleCommit=document.createElement('button');storySingleCommit.type='button';storySingleCommit.textContent='Commit this Episode';storySingleCommit.title='Commit only the current Episode; other staged cards remain staged';storySingleCommit.hidden=true;storySingleCommit.disabled=true;storyStageButton.after(storySingleCommit);storySingleCommit.onclick=commitCurrentEpisode;
 const storySingleCommitHome=document.createComment('original single commit button position');storySingleCommit.before(storySingleCommitHome);
 const storyFullOpen=document.createElement('button');storyFullOpen.type='button';storyFullOpen.className='story-fullscreen-open';storyFullOpen.textContent='⛶ Fullscreen editor';storyFullOpen.setAttribute('aria-expanded','false');historyTrigger.after(storyFullOpen);
-const storyEpisodeNav=document.createElement('span');storyEpisodeNav.className='story-episode-nav';storyEpisodeNav.setAttribute('role','group');storyEpisodeNav.setAttribute('aria-label','Navigate Episodes in narrative order');
-const storyPrev=document.createElement('button'),storyNext=document.createElement('button');
-for(const [button,label] of [[storyPrev,'Prev'],[storyNext,'Next']]){button.type='button';button.className='story-fullscreen-open';button.textContent=label;button.disabled=true}
-storyEpisodeNav.append(storyPrev,storyNext);
+const storyEpisodeNav=document.createElement('span');storyEpisodeNav.className='story-episode-nav';storyEpisodeNav.setAttribute('role','group');storyEpisodeNav.setAttribute('aria-label','Navigate narrative cards');
+const storyPrev=document.createElement('button'),storyNext=document.createElement('button'),storyUp=document.createElement('button');
+for(const [button,label] of [[storyPrev,'Prev'],[storyNext,'Next'],[storyUp,'↑ Parent']]){button.type='button';button.className='story-fullscreen-open';button.textContent=label;button.disabled=true}
+storyEpisodeNav.append(storyPrev,storyNext,storyUp);
 storyFullOpen.after(storyEpisodeNav);
 const storyNavHome=document.createComment('original episode navigation position');storyEpisodeNav.before(storyNavHome);
 function syncEpisodeNav(){
- const c=current?formCard():null,{prev,next}=episodeNeighbors(c,effectiveCards());
+ const c=current?formCard():null,all=effectiveCards(),{prev,next}=episodeNeighbors(c,all),parent=narrativeParent(c,all);
  for(const [button,target,label] of [[storyPrev,prev,'Previous'],[storyNext,next,'Next']]){
   button.disabled=busy||!target||storyEditorForm.hidden;
   button.title=target?label+' Episode: '+target.title:(c?.type==='episode'?'No '+label.toLowerCase()+' Episode in assigned narrative order':'Select an Episode to navigate');
   button.setAttribute('aria-label',button.title);
  }
+ const parentLabel=parent?.type==='sequence'?'Sequence':parent?.type==='chapter'?'Chapter':'Parent';
+ storyUp.textContent='↑ '+parentLabel;
+ storyUp.disabled=busy||!parent||storyEditorForm.hidden;
+ storyUp.title=parent?'Open '+parentLabel+': '+parent.title:'No assigned narrative parent';
+ storyUp.setAttribute('aria-label',storyUp.title);
 }
 function resetEpisodeScroll(){
  // Reset after the destination has been loaded and focused, never before staging.
@@ -959,6 +970,11 @@ function navigateEpisode(direction){
  if(target)void editCard(target.id,{resetScroll:true});
 }
 storyPrev.onclick=()=>navigateEpisode('prev');storyNext.onclick=()=>navigateEpisode('next');
+storyUp.onclick=()=>{
+ if(busy||!current||storyEditorForm.hidden)return;
+ const target=narrativeParent(formCard(),effectiveCards());
+ if(target)void editCard(target.id,{resetScroll:true});
+};
 
 const storyFullToolbar=document.createElement('div');storyFullToolbar.className='story-fullscreen-toolbar';storyFullToolbar.hidden=true;
 const storyFullTitle=document.createElement('strong');storyFullTitle.className='story-fullscreen-title';
