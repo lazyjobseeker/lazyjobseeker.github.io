@@ -64,7 +64,20 @@ function episodeNeighbors(c,all){
  return i<0?{prev:null,next:null}:{prev:episodes[i-1]||null,next:episodes[i+1]||null};
 }
 function displayedTags(c,all=effectiveCards()){return isAggregate(c)?uniqueStoryTags(episodeChildren(c,all).flatMap(x=>tagParts(x.tags))):uniqueStoryTags(tagParts(c.tags))}
-function displayedManuscript(c,all=effectiveCards()){return isAggregate(c)?episodeChildren(c,all).map(x=>x.manuscript).join(''):c.manuscript}
+function parseManuscriptAnnotations(raw){
+ const marker=/<!-- @note(?=\s|-->|$)/g,ranges=[];let clean='',cursor=0,match;
+ while((match=marker.exec(raw))){
+  const start=match.index,bodyStart=marker.lastIndex,close=raw.indexOf('-->',bodyStart);
+  const nested=marker.exec(raw);
+  if(close<0||(nested&&nested.index<close))return {clean:clean+raw.slice(cursor),ranges,error:{start,message:close<0?'Unclosed annotation':'Nested annotation'}};
+  const end=close+3;clean+=raw.slice(cursor,start);ranges.push({start,end,bodyStart,bodyEnd:close});cursor=end;marker.lastIndex=end;
+ }
+ return {clean:clean+raw.slice(cursor),ranges,error:null};
+}
+function cleanManuscript(raw){return parseManuscriptAnnotations(raw).clean}
+function countManuscriptChars(raw){return Array.from(cleanManuscript(raw)).length}
+function assertAnnotationSyntax(raw){const issue=parseManuscriptAnnotations(raw).error;if(issue)throw Error(issue.message+' at character '+(issue.start+1)+'. Repair the annotation before staging or committing.')}
+function displayedManuscript(c,all=effectiveCards()){return isAggregate(c)?episodeChildren(c,all).map(x=>cleanManuscript(x.manuscript)).join(''):cleanManuscript(c.manuscript)}
 function tagCatalog(seedScope=isSeed(current?formCard():null)){const map=new Map();for(const c of effectiveCards().filter(c=>!isAggregate(c)&&sameTagScope(c,seedScope)))for(const t of uniqueStoryTags(tagParts(c.tags))){const k=tagKey(t);if(!map.has(k))map.set(k,{tag:t,count:0});map.get(k).count++}if(current&&!isAggregate(formCard())&&sameTagScope(formCard(),seedScope))for(const t of tagParts(tagField.value)){const k=tagKey(t);if(!map.has(k))map.set(k,{tag:t,count:0})}return map}
 function tagDistance(a,b){const x=Array.from(a),y=Array.from(b);let prev=Array.from({length:y.length+1},(_,i)=>i);for(let i=0;i<x.length;i++){const row=[i+1];for(let j=0;j<y.length;j++)row.push(Math.min(row[j]+1,prev[j+1]+1,prev[j]+(x[i]===y[j]?0:1)));prev=row}return prev[y.length]}
 function tagMatches(a,b){const x=tagKey(a).replace(/[\s_\-]/gu,''),y=tagKey(b).replace(/[\s_\-]/gu,'');return !!x&&!!y&&(x.includes(y)||y.includes(x)||tagDistance(x,y)<=(Math.max(x.length,y.length)>=5?2:1))}
@@ -222,7 +235,83 @@ const manuscriptTitle=document.createElement('span');manuscriptTitle.textContent
 for(const node of [...manuscriptLabel.childNodes])if(node.nodeType===3)node.remove();
 manuscriptHeading.append(manuscriptTitle,manuscriptCount);manuscriptLabel.insertBefore(manuscriptHeading,manuscriptField);
 const manuscriptReader=document.createElement('div');manuscriptReader.className='story-manuscript-reader';manuscriptReader.hidden=true;manuscriptField.after(manuscriptReader);
-function updateManuscriptReader(){const c=current?formCard():null,aggregate=isAggregate(c);manuscriptField.hidden=!!aggregate;manuscriptReader.hidden=!aggregate;manuscriptTitle.textContent=aggregate?'Manuscript (read only)':isSeed(c)?'Original Text (Markdown)':'Manuscript (Markdown)';manuscriptReader.replaceChildren();if(!aggregate)return;const episodes=episodeChildren(c);if(c.manuscript){const warning=document.createElement('p');warning.textContent='Legacy manuscript is retained on this card. Migrate it before editing.';manuscriptReader.append(warning,document.createTextNode(c.manuscript))}if(!episodes.length&&!c.manuscript){manuscriptReader.textContent='No Episodes yet.';return}for(const [i,ep] of episodes.entries()){const el=document.createElement('span');el.className='story-episode-segment'+(ep.manuscript?'':' story-episode-empty');el.tabIndex=0;el.setAttribute('role','link');el.setAttribute('aria-label','Edit Episode: '+ep.title);el.dataset.title=ep.title;const ai=isAiDraftedEpisode(ep);if(ai){el.classList.add('story-episode-ai');el.setAttribute('aria-label','AI drafted Episode: '+ep.title+' — edit');const marker=document.createElement('span');marker.className='story-ai-marker';marker.textContent='AI 작성 · '+ep.title;el.append(marker)}el.append(document.createTextNode(ep.manuscript||'[Unwritten: '+ep.title+']'));el.onclick=()=>editCard(ep.id);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();editCard(ep.id)}};manuscriptReader.append(el);if(i<episodes.length-1&&!/\n\s*$/.test(ep.manuscript))manuscriptReader.append(document.createTextNode('\n\n'))}}
+// Inline annotations stay in the existing Markdown textarea; preview is plain text.
+let manuscriptCleanPreview=false;
+const annotationToolbar=document.createElement('span');annotationToolbar.className='story-annotation-toolbar';
+const annotationInfo=document.createElement('span');annotationInfo.className='story-annotation-info';annotationInfo.setAttribute('aria-live','polite');
+function annotationButton(label,action){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=e=>{e.preventDefault();if(!busy&&current)action()};return b}
+const annotationAdd=annotationButton('+ Annotation',()=>{
+ const raw=manuscriptField.value,p=parseManuscriptAnnotations(raw),at=manuscriptField.selectionEnd;
+ if(p.error||p.ranges.some(r=>at>r.start&&at<r.end))return status('Repair or leave the current annotation before inserting another.');
+ const prefix='<!-- @note ',token=prefix+' -->';
+ manuscriptField.focus({preventScroll:true});
+ manuscriptField.setRangeText(token,at,at,'end');
+ manuscriptField.setSelectionRange(at+prefix.length,at+prefix.length);
+ manuscriptField.dispatchEvent(new Event('input',{bubbles:true}));
+});
+function revealAnnotation(direction){
+ const raw=manuscriptField.value,ranges=parseManuscriptAnnotations(raw).ranges;if(!ranges.length)return;
+ const pos=direction>0?manuscriptField.selectionEnd:manuscriptField.selectionStart;
+ const r=direction>0?(ranges.find(x=>x.start>=pos)||ranges[0]):([...ranges].reverse().find(x=>x.end<=pos)||ranges[ranges.length-1]);
+ manuscriptField.focus({preventScroll:true});manuscriptField.setSelectionRange(r.start,r.end);
+ const style=getComputedStyle(manuscriptField),mirror=document.createElement('div');
+ mirror.style.cssText='position:fixed;visibility:hidden;pointer-events:none;left:0;top:0;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;';
+ for(const key of ['fontFamily','fontSize','fontWeight','fontStyle','lineHeight','letterSpacing','wordSpacing','tabSize','paddingTop','paddingRight','paddingBottom','paddingLeft','wordBreak','overflowWrap'])mirror.style[key]=style[key];
+ mirror.style.width=manuscriptField.clientWidth+'px';
+ mirror.append(document.createTextNode(raw.slice(0,r.start)));const mark=document.createElement('span');mark.textContent='\u200b';mirror.append(mark,document.createTextNode(raw.slice(r.start)));document.body.append(mirror);
+ try{manuscriptField.scrollTop=Math.max(0,mark.offsetTop-manuscriptField.clientHeight/3)}finally{mirror.remove()}
+}
+const annotationPrev=annotationButton('Prev annotation',()=>revealAnnotation(-1));
+const annotationNext=annotationButton('Next annotation',()=>revealAnnotation(1));
+const annotationPreview=annotationButton('Clean Preview',()=>{
+ manuscriptCleanPreview=!manuscriptCleanPreview;updateManuscriptReader();
+ if(manuscriptCleanPreview){manuscriptReader.tabIndex=0;manuscriptReader.focus({preventScroll:true})}
+ else manuscriptField.focus({preventScroll:true});
+});
+const annotationCopy=annotationButton('Copy clean',async()=>{
+ const c=formCard(),all=effectiveCards(),parts=isAggregate(c)?episodeChildren(c,all):[c];
+ if(parts.some(x=>parseManuscriptAnnotations(x.manuscript).error))return status('Repair malformed annotations before copying clean manuscript.');
+ const value=displayedManuscript(c,all);
+ try{await navigator.clipboard.writeText(value);if(current?.id===c.id)status('Clean manuscript copied (annotations excluded).')}
+ catch{if(current?.id===c.id)status('Clipboard unavailable. Select and copy the Clean Preview manually.')}
+});
+annotationToolbar.append(annotationAdd,annotationPrev,annotationNext,annotationPreview,annotationCopy,annotationInfo);manuscriptHeading.after(annotationToolbar);
+function updateManuscriptReader(){
+ const c=current?formCard():null,aggregate=isAggregate(c),preview=!!c&&!aggregate&&manuscriptCleanPreview;
+ manuscriptField.hidden=!!aggregate||preview;manuscriptReader.hidden=!aggregate&&!preview;
+ manuscriptTitle.textContent=aggregate?'Manuscript (read only)':isSeed(c)?'Original Text (Markdown)':'Manuscript (Markdown)';
+ annotationToolbar.hidden=!c;
+ const parts=c?(aggregate?episodeChildren(c):[c]):[],parsed=parts.map(x=>parseManuscriptAnnotations(x.manuscript));
+ const count=parsed.reduce((n,p)=>n+p.ranges.length,0),invalid=parsed.some(p=>p.error);
+ const local=parsed[0],inside=!!local?.ranges.some(r=>manuscriptField.selectionEnd>r.start&&manuscriptField.selectionEnd<r.end);
+ annotationAdd.hidden=annotationPrev.hidden=annotationNext.hidden=annotationPreview.hidden=!!aggregate;
+ annotationAdd.disabled=busy||preview||invalid||inside;
+ annotationPrev.disabled=annotationNext.disabled=busy||preview||!count;
+ annotationPreview.disabled=busy;annotationPreview.textContent=preview?'Edit':'Clean Preview';annotationPreview.setAttribute('aria-pressed',String(preview));
+ annotationCopy.disabled=busy||invalid;
+ annotationInfo.textContent=count+' annotation'+(count===1?'':'s')+(invalid?' · Malformed annotation — counts provisional; repair before committing':'');
+ annotationInfo.classList.toggle('story-annotation-invalid',invalid);
+ manuscriptReader.replaceChildren();if(!c)return;
+ if(preview){manuscriptReader.textContent=local.error?'Malformed annotation: '+local.error.message+'. Return to Edit to repair.':local.clean;return}
+ if(!aggregate)return;
+ const episodes=parts,legacy=cleanManuscript(c.manuscript);
+ if(c.manuscript){const warning=document.createElement('p');warning.textContent='Legacy manuscript is retained on this card. Migrate it before editing.';manuscriptReader.append(warning,document.createTextNode(legacy))}
+ if(!episodes.length&&!c.manuscript){manuscriptReader.textContent='No Episodes yet.';return}
+ for(const [i,ep] of episodes.entries()){
+  const p=parsed[i],clean=p.clean,el=document.createElement('span');
+  el.className='story-episode-segment'+(clean?'':' story-episode-empty');el.tabIndex=0;el.setAttribute('role','link');el.setAttribute('aria-label','Edit Episode: '+ep.title);el.dataset.title=ep.title;
+  if(isAiDraftedEpisode(ep)){el.classList.add('story-episode-ai');el.setAttribute('aria-label','AI drafted Episode: '+ep.title+' — edit');const marker=document.createElement('span');marker.className='story-ai-marker';marker.textContent='AI 작성 · '+ep.title;el.append(marker)}
+  el.append(document.createTextNode(p.error?'[Malformed annotation: '+ep.title+']':clean||'[Unwritten: '+ep.title+']'));
+  el.onclick=()=>editCard(ep.id);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();editCard(ep.id)}};manuscriptReader.append(el);
+  if(i<episodes.length-1&&!/\n\s*$/.test(clean))manuscriptReader.append(document.createTextNode('\n\n'));
+ }
+}
+function syncAnnotationCursor(){
+ if(!current||isAggregate(formCard())||manuscriptCleanPreview)return;
+ const p=parseManuscriptAnnotations(manuscriptField.value),at=manuscriptField.selectionEnd;
+ annotationAdd.disabled=busy||!!p.error||p.ranges.some(r=>at>r.start&&at<r.end);
+}
+for(const event of ['select','click','keyup','pointerup'])manuscriptField.addEventListener(event,syncAnnotationCursor);
 const manuscriptFontKey='story-card-manuscript-font-v1';
 const manuscriptFonts=new Map([
  ['monospace','monospace'],
@@ -290,7 +379,7 @@ function writingBuffer(total,baseline,day){return total-baseline-dailyGoal*buffe
 function bufferScale(value){return Math.max(dailyGoal*2,Math.ceil(Math.max(0,value)/dailyGoal)*dailyGoal)}
 let dailyBaseline=null,dailyDay='',dailyLoading=false,dailyError=false,dailyTimer=null;
 function localMidnight(){const d=new Date();d.setHours(0,0,0,0);return d}
-function storyTotals(all){const totals=new Map();for(const c of all){if(isSeed(c))continue;const story=c.story.trim()||'Unassigned';const excluded=isAiDraftedEpisode(c);totals.set(story,(totals.get(story)||0)+(excluded?0:countChars(c.manuscript)))}return totals}
+function storyTotals(all){const totals=new Map();for(const c of all){if(isSeed(c))continue;const story=c.story.trim()||'Unassigned';const excluded=isAiDraftedEpisode(c);totals.set(story,(totals.get(story)||0)+(excluded?0:countManuscriptChars(c.manuscript)))}return totals}
 function resetDaily(){clearTimeout(dailyTimer);dailyTimer=null;dailyBaseline=null;dailyDay='';dailyLoading=false;dailyError=false}
 function scheduleDaily(){clearTimeout(dailyTimer);const next=localMidnight();next.setDate(next.getDate()+1);dailyTimer=setTimeout(()=>{if(active()&&!$('storyWorkspace').hidden)ensureDaily(true)},Math.max(1000,next-Date.now()+100))}
 async function ensureDaily(force=false){
@@ -314,6 +403,7 @@ async function ensureDaily(force=false){
         const bySha=new Map([...originals.values()].map(o=>[o.sha,o.card]));
         for(let i=0;i<entries.length;i+=6){
           const batch=await Promise.all(entries.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const cached=bySha.get(f.sha);if(cached?.id===id)return cached;const data=await request(path(id)+query);return validate(JSON.parse(decode(data)),id)}));
+          for(const c of batch)if(!isSeed(c)&&!isAiDraftedEpisode(c))assertAnnotationSyntax(c.manuscript);
           for(const [story,n] of storyTotals(batch))totals.set(story,(totals.get(story)||0)+n);
         }
       }
@@ -329,6 +419,7 @@ storyProgress.style.margin='12px 0';
 $('story-graph-ui').after(storyProgress);
 function updateStoryProgress(all){
   const totals=storyTotals(all);
+  const invalidStories=new Set(all.filter(c=>!isSeed(c)&&!isAiDraftedEpisode(c)&&parseManuscriptAnnotations(c.manuscript).error).map(c=>c.story.trim()||'Unassigned'));
   for(const story of dailyBaseline?.keys()||[])if(!totals.has(story))totals.set(story,0);
   for(const {card} of originals.values())if(!isSeed(card)&&!totals.has(card.story.trim()||'Unassigned'))totals.set(card.story.trim()||'Unassigned',0);
   storyProgress.replaceChildren();
@@ -339,7 +430,7 @@ function updateStoryProgress(all){
     label.style.display='flex';label.style.justifyContent='space-between';label.style.flexWrap='wrap';label.style.gap='4px';
     const name=document.createElement('strong');name.textContent=story;
     const detail=document.createElement('span');
-    detail.textContent=total.toLocaleString()+' / '+manuscriptGoal.toLocaleString()+' chars · '+(100*total/manuscriptGoal).toFixed(2)+'%';
+    detail.textContent=total.toLocaleString()+' / '+manuscriptGoal.toLocaleString()+' chars · '+(100*total/manuscriptGoal).toFixed(2)+'%'+(invalidStories.has(story)?' · Provisional: malformed annotation':'');
     const bar=document.createElement('progress');
     bar.max=manuscriptGoal;bar.value=Math.min(total,manuscriptGoal);
     bar.style.width='100%';bar.style.height='12px';bar.style.display='block';
@@ -349,7 +440,7 @@ function updateStoryProgress(all){
     const dailyLabel=document.createElement('div');dailyLabel.style.display='flex';dailyLabel.style.justifyContent='space-between';dailyLabel.style.flexWrap='wrap';dailyLabel.style.gap='4px';dailyLabel.style.marginTop='5px';dailyLabel.style.fontSize='0.9em';
     const dailyName=document.createElement('span');dailyName.textContent='Writing Buffer';
     const dailyDetail=document.createElement('span');dailyLabel.append(dailyName,dailyDetail);row.append(dailyLabel);
-    if(dailyBaseline!==null&&dailyDay===localMidnight().toISOString()){
+    if(invalidStories.has(story)){dailyDetail.textContent='Repair malformed annotations for an accurate Writing Buffer.';}else if(dailyBaseline!==null&&dailyDay===localMidnight().toISOString()){
       const delta=writingBuffer(total,dailyBaseline.get(story)||0,localMidnight());
       dailyDetail.textContent=delta.toLocaleString()+' / '+dailyGoal.toLocaleString()+' chars · '+(100*delta/dailyGoal).toFixed(2)+'%';
       const dailyBar=document.createElement('progress');dailyBar.max=bufferScale(delta);dailyBar.value=Math.max(0,delta);dailyBar.style.width='100%';dailyBar.style.height='10px';dailyBar.style.display='block';dailyBar.setAttribute('aria-label',story+' writing buffer');dailyBar.setAttribute('aria-valuetext',dailyDetail.textContent);const track=document.createElement('div');track.style.position='relative';track.append(dailyBar);const marker=document.createElement('span');marker.style.cssText='position:absolute;top:0;bottom:0;width:2px;background:currentColor;pointer-events:none';marker.style.left=(100*dailyGoal/dailyBar.max)+'%';marker.title='100% daily target';track.append(marker);row.append(track);const scale=document.createElement('div');scale.style.cssText='display:flex;justify-content:space-between;font-size:0.75em;opacity:.75';const zero=document.createElement('span');zero.textContent='0%';const max=document.createElement('span');max.textContent=(100*dailyBar.max/dailyGoal)+'%';scale.append(zero,max);row.append(scale);
@@ -357,7 +448,7 @@ function updateStoryProgress(all){
     storyProgress.append(row);
   }
 }
-function cardLengthText(c,all=effectiveCards()){return isSeed(c)?'Original: '+charText(c.manuscript)+' · Notes: '+charText(c.notes):charText(displayedManuscript(c,all))}
+function cardLengthText(c,all=effectiveCards()){return isSeed(c)?'Original: '+charText(cleanManuscript(c.manuscript))+' · Notes: '+charText(c.notes):charText(displayedManuscript(c,all))}
 function updateManuscriptCount(){const all=effectiveCards();updateStoryProgress(all);manuscriptCount.textContent=charText(current?displayedManuscript(formCard(),all):'');const byId=new Map(all.map(c=>[c.id,c]));for(const label of $('storyList').querySelectorAll('[data-card-id]')){const c=byId.get(label.dataset.cardId);if(c)label.textContent=cardLengthText(c,all)}}
 const batchBar=$('storyCardActions');
 const batchCount=$('storyStagedCount'),loadedCount=$('storyLoadedCount');
@@ -549,7 +640,7 @@ function renderHistory(){
 
 export function clearStories(message=''){
   if(storyCommitDialog?.open)storyCommitDialog.close('cancel');
-  exitStoryFullscreen(false);resetHistory();resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
+  exitStoryFullscreen(false);resetHistory();resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();manuscriptCleanPreview=false;epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;unassignedChapterOnly.checked=false;emptyManuscriptOnly.checked=false;filledManuscriptOnly.checked=false;aiDraftedOnly.checked=false;$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
 function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;floatToggle.disabled=value||reducedMotion.matches;renderTags();updateBatch();floatSync()}
@@ -576,7 +667,7 @@ function validate(c,id){
 function formCard(){const c={version:1,id:current.id};for(const [key,id] of Object.entries(fields))c[key]=['order','targetEpisodes'].includes(key)?Number($(id).value):$(id).value;c.sourceSeeds=[...current.sourceSeeds];return c}
 function dirtyCard(){return !!current&&JSON.stringify(formCard())!==baseline}
 function updateBatch(){historyTrigger.disabled=busy||!current?.sha;updateSeedEditor();renderProvenance();updateManuscriptReader();updateManuscriptCount();loadedCount.textContent='Loaded '+cards.length+' cards';batchCount.textContent='Staged '+pending.size+' cards'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!pending.size&&!dirtyCard());batchDiscard.disabled=busy||(!pending.size&&!dirtyCard());$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha);syncStoryFullscreen()}
-function stage(){if(!current)return;if(!$('storyEdit').reportValidity())throw Error('Complete required card fields');const c=validate(formCard(),current.id);validateSourceReferences(c,effectiveCards());if(isAggregate(c)&&(c.manuscript||c.tags))throw Error('Move existing manuscript and tags to Episodes before staging a Chapter or Sequence');const original=originals.get(c.id);if(original&&sameCard(c,original.card)){pending.delete(c.id)}else{pending.set(c.id,{card:c,sha:current.sha})}baseline=JSON.stringify(c);cards=cards.filter(x=>x.id!==c.id);cards.push(c);render();renderTags();updateBatch();status(pending.size+' card(s) staged locally; not committed')}
+function stage(){if(!current)return;if(!$('storyEdit').reportValidity())throw Error('Complete required card fields');const c=validate(formCard(),current.id);assertAnnotationSyntax(c.manuscript);validateSourceReferences(c,effectiveCards());if(isAggregate(c)&&(c.manuscript||c.tags))throw Error('Move existing manuscript and tags to Episodes before staging a Chapter or Sequence');const original=originals.get(c.id);if(original&&sameCard(c,original.card)){pending.delete(c.id)}else{pending.set(c.id,{card:c,sha:current.sha})}baseline=JSON.stringify(c);cards=cards.filter(x=>x.id!==c.id);cards.push(c);render();renderTags();updateBatch();status(pending.size+' card(s) staged locally; not committed')}
 function leaveCard(){if(dirtyCard())stage();return true}
 function sortedParentCards(all,type,project,selfId){
  const expected=type==='sequence'?['chapter']:type==='episode'?['chapter','sequence']:[];
@@ -584,8 +675,8 @@ function sortedParentCards(all,type,project,selfId){
   .sort((a,b)=>expected.indexOf(a.type)-expected.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
 }
 function parentOptions(selected=''){const root=$('storyParent');root.replaceChildren(new Option('Unassigned / root',''));const type=$('storyType').value,project=$('storyProject').value;for(const c of sortedParentCards(cards,type,project,current?.id))root.add(new Option(c.title,c.id));if(selected&&!Array.from(root.options).some(o=>o.value===selected)){const opt=new Option('Invalid or missing parent',selected);root.add(opt)}root.value=selected}
-function openCard(c,sha=null){if(historyDialog.open){historyDialog.close();clearHistoryView()}current={id:c.id,sha,type:c.type,sourceSeeds:[...sourceIds(c)]};sourceSearch.value='';sourceSelect.replaceChildren();$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
-function render(){syncGraph();const q=$('storySearch').value.trim().toLowerCase(),type=$('storyFilter').value,byId=new Map(cards.map(c=>[c.id,c]));const root=$('storyList');root.replaceChildren();$('storyMetrics').textContent= TYPES.map(t=>t+': '+cards.filter(c=>c.type===t).length).join(' · ')+' · '+cards.filter(c=>c.status==='complete').length+' complete';for(const c of [...cards].sort((a,b)=>a.story.localeCompare(b.story)||TYPES.indexOf(a.type)-TYPES.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title))){if(aiDraftedOnly.checked&&!isAiDraftedSeed(c)||filledManuscriptOnly.checked&&(!isSeed(c)||c.manuscript.trim()==='')||emptyManuscriptOnly.checked&&(!isSeed(c)||c.manuscript.trim()!=='')||unassignedChapterOnly.checked&&(c.type!=='episode'||hasAssignedChapter(c,byId))||unlinkedOnly.checked&&(!isSeed(c)||derivedEpisodes(c.id,cards).length)||type&&type!==c.type||q&&!Object.values(c).join(' ').toLowerCase().includes(q)||!graphAllows(c.id))continue;const b=document.createElement('button');b.type='button';b.className='search-result';const title=document.createElement('span');title.className='result-title';title.textContent=c.title;const meta=document.createElement('span');meta.className='result-meta';meta.textContent=c.story+' · '+c.type+' · '+c.order+' · '+c.status+(c.type==='episode'&&sourceIds(c).length?' · '+sourceIds(c).length+' sources':isSeed(c)?' · '+derivedEpisodes(c.id,cards).length+' derived':'')+(pending.has(c.id)?' · STAGED':'');const length=document.createElement('span');length.className='result-meta';length.dataset.cardId=c.id;length.textContent=cardLengthText(c);b.append(title,meta,length);b.onclick=()=>editCard(c.id);root.append(b)}}
+function openCard(c,sha=null){manuscriptCleanPreview=false;if(historyDialog.open){historyDialog.close();clearHistoryView()}current={id:c.id,sha,type:c.type,sourceSeeds:[...sourceIds(c)]};sourceSearch.value='';sourceSelect.replaceChildren();$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
+function render(){syncGraph();const q=$('storySearch').value.trim().toLowerCase(),type=$('storyFilter').value,byId=new Map(cards.map(c=>[c.id,c]));const root=$('storyList');root.replaceChildren();$('storyMetrics').textContent= TYPES.map(t=>t+': '+cards.filter(c=>c.type===t).length).join(' · ')+' · '+cards.filter(c=>c.status==='complete').length+' complete';for(const c of [...cards].sort((a,b)=>a.story.localeCompare(b.story)||TYPES.indexOf(a.type)-TYPES.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title))){if(aiDraftedOnly.checked&&!isAiDraftedSeed(c)||filledManuscriptOnly.checked&&(!isSeed(c)||cleanManuscript(c.manuscript).trim()==='')||emptyManuscriptOnly.checked&&(!isSeed(c)||cleanManuscript(c.manuscript).trim()!=='')||unassignedChapterOnly.checked&&(c.type!=='episode'||hasAssignedChapter(c,byId))||unlinkedOnly.checked&&(!isSeed(c)||derivedEpisodes(c.id,cards).length)||type&&type!==c.type||q&&!Object.values(c).join(' ').toLowerCase().includes(q)||!graphAllows(c.id))continue;const b=document.createElement('button');b.type='button';b.className='search-result';const title=document.createElement('span');title.className='result-title';title.textContent=c.title;const meta=document.createElement('span');meta.className='result-meta';meta.textContent=c.story+' · '+c.type+' · '+c.order+' · '+c.status+(c.type==='episode'&&sourceIds(c).length?' · '+sourceIds(c).length+' sources':isSeed(c)?' · '+derivedEpisodes(c.id,cards).length+' derived':'')+(pending.has(c.id)?' · STAGED':'');const length=document.createElement('span');length.className='result-meta';length.dataset.cardId=c.id;length.textContent=cardLengthText(c);b.append(title,meta,length);b.onclick=()=>editCard(c.id);root.append(b)}}
 async function refresh(){resetHistory();await verify();const root=await request('/contents'+ref());if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+ref()):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+ref());const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('');void ensureDaily(true)}
 async function loadRepository(api){
   if(busy||((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and reload repository?')))return;
@@ -633,10 +724,11 @@ demoteEpisodeButton.onclick=()=>{
  if(!current||busy||formCard().type!=='episode')return;
  try{
    const source=validate(formCard(),current.id);
+   assertAnnotationSyntax(source.manuscript);
    if(effectiveCards().some(c=>c.id!==source.id&&c.parent===source.id))throw Error('Resolve child card references before demoting this Episode.');
    const seed=validate(demotedSeed(source),source.id);
    encode(JSON.stringify(seed,null,2)+'\n');
-   if(!window.confirm('Demote "'+source.title+'" to Seed?\n\nOriginal notes and manuscript will be preserved in separate Seed fields. '+charText(source.manuscript)+' will be removed from story progress and Writing Buffer. Changes will be staged, not committed.'))return;
+   if(!window.confirm('Demote "'+source.title+'" to Seed?\n\nOriginal notes and manuscript will be preserved in separate Seed fields. '+charText(cleanManuscript(source.manuscript))+' will be removed from story progress and Writing Buffer. Changes will be staged, not committed.'))return;
    const sha=current.sha;
    pending.set(seed.id,{card:seed,sha});
    cards=cards.filter(c=>c.id!==seed.id);cards.push(seed);
@@ -648,6 +740,7 @@ createEpisodeButton.onclick=()=>{
  if(!current||busy||!isSeed(formCard()))return;
  try{
    const source=validate(formCard(),current.id);
+   assertAnnotationSyntax(source.manuscript);
    if(dirtyCard()||(!current.sha&&!pending.has(current.id)))stage();
    const episode={version:1,id:crypto.randomUUID(),story:'',title:'',type:'episode',parent:'',order:0,status:'brainstorming',tags:'',targetEpisodes:0,notes:'## Source Seed\n'+source.title+'\n\n'+source.notes,manuscript:source.manuscript,sourceSeeds:[source.id]};
    openCard(episode);$('storyProject').focus();status('New Episode from Seed — add other source Seeds if needed, select a story and title; original Seed preserved. Not committed.');
@@ -670,6 +763,7 @@ async function validateSingleEpisodeParent(card,head){
   }
 }
 async function commitStoryEntries(entries,{singleEpisode=false}={}){
+  for(const {card} of entries)assertAnnotationSyntax(card.manuscript);
   await verify();
   const branchRef='/git/ref/heads/'+branch.split('/').map(encodeURIComponent).join('/');
   const head=(await request(branchRef)).object.sha;
@@ -886,7 +980,7 @@ function syncStoryFullscreen(){
  if(storyFullscreenActive()&&(!current||storyEditorForm.hidden||$('storyPanel').hidden||$('storyWorkspace').hidden))exitStoryFullscreen(false);
 }
 function focusStoryFullscreen(){
- const target=isAggregate(current?formCard():null)?manuscriptReader:manuscriptField;
+ const target=isAggregate(current?formCard():null)||manuscriptCleanPreview?manuscriptReader:manuscriptField;
  if(target===manuscriptReader){target.tabIndex=0}target.focus({preventScroll:true});
 }
 function enterStoryFullscreen(){

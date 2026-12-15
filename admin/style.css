@@ -169,3 +169,10 @@ html[data-theme="dark"] .story-fullscreen-status{color:var(--admin-muted)}
   #storyEdit.story-editor-expanded .story-fullscreen-toolbar button{font-size:12px;padding:5px}
   #storyEdit.story-editor-expanded .story-fullscreen-status{max-width:100%;flex-basis:100%}
 }
+
+/* Inline manuscript annotations */
+.story-annotation-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;flex:none;margin:4px 0;font-size:12px}
+.story-annotation-toolbar button{font-size:inherit;padding:4px 7px;margin:0;white-space:normal}
+.story-annotation-info{font-size:12px;overflow-wrap:anywhere;min-width:0}
+.story-annotation-invalid{color:#a33;font-weight:600}
+html[data-theme="dark"] .story-annotation-invalid{color:#fca5a5}
