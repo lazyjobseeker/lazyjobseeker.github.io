@@ -147,12 +147,13 @@ body.story-editor-fullscreen-active{overflow:hidden}
 .story-fullscreen-status{font-size:12px;max-width:35%;overflow-wrap:anywhere;color:#526174}
 #storyEdit.story-editor-expanded .story-fullscreen-toolbar button{margin:0;white-space:normal}
 #storyEdit.story-editor-expanded .story-fullscreen-manuscript{grid-column:1;grid-row:2;display:flex;flex-direction:column;min-width:0;min-height:0;margin:0;overflow:hidden}
-#storyEdit.story-editor-expanded .story-fullscreen-side{grid-column:2;grid-row:2;display:grid;grid-template-rows:minmax(0,4fr) minmax(0,3fr) minmax(0,3fr);gap:8px;min-width:0;min-height:0;overflow:hidden}
+#storyEdit.story-editor-expanded .story-fullscreen-side{grid-column:2;grid-row:2;display:grid;grid-template-rows:minmax(0,4fr) minmax(0,3fr) minmax(0,3fr) auto;gap:8px;min-width:0;min-height:0;overflow:hidden}
 #storyEdit.story-editor-expanded .story-fullscreen-notes{grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;margin:0;overflow:hidden}
 #storyEdit.story-editor-expanded :is(#storyManuscript,#storyNotes,.story-manuscript-reader){flex:1 1 0;min-height:0;height:0;max-height:none;width:100%;resize:none;overflow:auto}
 #storyEdit.story-editor-expanded .editor-body-heading{flex:none;flex-wrap:wrap}
 #storyEdit.story-editor-expanded .story-fullscreen-tags{grid-row:2}
 #storyEdit.story-editor-expanded .story-fullscreen-sources{grid-row:3}
+#storyEdit.story-editor-expanded #storyManuscriptProgress{grid-row:4;min-width:0;min-height:0;max-height:min(40vh,12rem);overflow:auto;padding:0 4px;font-size:12px;overflow-wrap:anywhere;box-sizing:border-box}
 #storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources){min-height:0;min-width:0;overflow:auto;margin:0;border:1px solid #d0d5dd;border-radius:6px;padding:8px;overflow-wrap:anywhere}
 #storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources) button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 html[data-theme="dark"] #storyEdit.story-editor-expanded{background:var(--admin-panel);color:var(--admin-text)}
@@ -163,7 +164,8 @@ html[data-theme="dark"] .story-fullscreen-status{color:var(--admin-muted)}
   #storyEdit.story-editor-expanded{padding:6px;gap:8px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;align-content:start;overflow-x:hidden;overflow-y:auto}
   #storyEdit.story-editor-expanded .story-fullscreen-toolbar{position:sticky;top:0;z-index:1;background:inherit}
   #storyEdit.story-editor-expanded .story-fullscreen-manuscript{grid-column:1;grid-row:2;height:70vh;height:70dvh;min-height:16rem}
-  #storyEdit.story-editor-expanded .story-fullscreen-side{grid-column:1;grid-row:3;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;gap:8px;overflow:visible}
+  #storyEdit.story-editor-expanded .story-fullscreen-side{grid-column:1;grid-row:3;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto;gap:8px;overflow:visible}
+  #storyEdit.story-editor-expanded #storyManuscriptProgress{max-height:none;overflow:visible}
   #storyEdit.story-editor-expanded .story-fullscreen-notes{height:35vh;height:35dvh;min-height:14rem}
   #storyEdit.story-editor-expanded :is(.story-fullscreen-tags,.story-fullscreen-sources){padding:8px;overflow:visible}
   #storyEdit.story-editor-expanded .story-fullscreen-toolbar button{font-size:12px;padding:5px}

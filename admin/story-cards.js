@@ -1003,7 +1003,7 @@ function focusStoryFullscreen(){
 function enterStoryFullscreen(){
  if(busy||!current||storyEditorForm.hidden||storyFullscreenActive())return;
  storyFullNative=false;storyEditorForm.classList.add('story-editor-expanded');document.body.classList.add('story-editor-fullscreen-active');
- storyFullToolbar.append(storyProgress);storyProgress.style.margin='0';storyProgress.style.flex='1 0 100%';storyProgress.style.minWidth='0';
+ storyFullSide.append(storyProgress);storyProgress.style.margin='0';
  storyFullToolbar.hidden=false;storyFullOpen.setAttribute('aria-expanded','true');storyFullToolbar.insertBefore(storyEpisodeNav,storyFullStatus);storyFullToolbar.insertBefore(storyStageButton,storyFullExit);storyFullToolbar.insertBefore(storySingleCommit,storyFullExit);
  syncStoryFullscreen();floatSync();focusStoryFullscreen();
  if(storyEditorForm.requestFullscreen&&!document.fullscreenElement){
@@ -1013,7 +1013,7 @@ function enterStoryFullscreen(){
 function exitStoryFullscreen(restoreFocus=true){
  if(!storyFullscreenActive())return;
  storyEditorForm.classList.remove('story-editor-expanded');document.body.classList.remove('story-editor-fullscreen-active');
- storyProgressHome.after(storyProgress);storyProgress.style.margin='12px 0';storyProgress.style.removeProperty('flex');storyProgress.style.removeProperty('min-width');
+ storyProgressHome.after(storyProgress);storyProgress.style.margin='12px 0';
  storyStageHome.after(storyStageButton);storySingleCommitHome.after(storySingleCommit);storyNavHome.after(storyEpisodeNav);storyFullToolbar.hidden=true;storyFullOpen.setAttribute('aria-expanded','false');storyFullNative=false;
  if(document.fullscreenElement===storyEditorForm)document.exitFullscreen().catch(()=>{});
  floatSync();if(restoreFocus&&!storyEditorForm.hidden)storyFullOpen.focus({preventScroll:true});
