@@ -9,7 +9,13 @@ const PHASES=['brainstorming','outlined','drafting','revising','complete'];
 const fields={story:'storyProject',title:'storyTitle',type:'storyType',parent:'storyParent',order:'storyOrder',status:'storyPhase',tags:'storyTags',targetEpisodes:'storyTarget',notes:'storyNotes',manuscript:'storyManuscript'};
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 let adminApi=null,base=null,branch=null,repoId=null,epoch=0,busy=false,cards=[],current=null,baseline=null;
-const pending=new Map(), originals=new Map();
+const pending=new Map(), originals=new Map(), deletedCards=new Map();
+let structuralBase=null,insertionPending=false;
+function hasStructuralChanges(){return insertionPending||deletedCards.size>0}
+function stagedCount(){return pending.size+deletedCards.size}
+function clearStructuralDrafts(){deletedCards.clear();structuralBase=null;insertionPending=false}
+function captureStructuralBase(){if(!structuralBase)structuralBase=new Map([...originals].map(([id,v])=>[id,v.sha]))}
+function releaseStructuralBase(){if(!hasStructuralChanges())structuralBase=null}
 let storyCommitDialog=null;
 // Optional v1 field. Only Episodes may carry nonempty sourceSeeds.
 function sourceIds(c){return c?.sourceSeeds??[]}
@@ -61,13 +67,65 @@ function narrativeEpisodes(story,all){
 function episodeNeighbors(c,all){
  if(c?.type!=='episode')return {prev:null,next:null};
  const episodes=narrativeEpisodes(c.story,all),i=episodes.findIndex(ep=>ep.id===c.id);
- return i<0?{prev:null,next:null}:{prev:episodes[i-1]||null,next:episodes[i+1]||null};
+ if(i>=0)return {prev:episodes[i-1]||null,next:episodes[i+1]||null};
+ const parent=narrativeParent(c,all),siblings=parent?orderedChildren(parent,all).filter(x=>x.type==='episode'):[],j=siblings.findIndex(x=>x.id===c.id);
+ return j<0?{prev:null,next:null}:{prev:siblings[j-1]||null,next:siblings[j+1]||null};
 }
 // Up navigation follows the current form's immediate, valid narrative parent.
 function narrativeParent(c,all){
  if(!c?.parent||!['episode','sequence'].includes(c.type))return null;
  const p=all.find(x=>x.id===c.parent&&x.id!==c.id&&x.story===c.story);
  return p&&(p.type==='chapter'||(c.type==='episode'&&p.type==='sequence'))?p:null;
+}
+// Preserve narrative order, searching the smallest contiguous affected range.
+function planEpisodeInsertion(siblings,anchorId,direction,newId){
+ const at=siblings.findIndex(c=>c.id===anchorId);
+ if(at<0||!['before','after'].includes(direction)||siblings.some(c=>c.id===newId))throw Error('Invalid insertion position');
+ const index=at+(direction==='after'?1:0),items=siblings.slice();
+ items.splice(index,0,{id:newId,order:null});
+ const desiredNew=siblings[at].order+(direction==='after'?1:-1);
+ for(let width=0;width<items.length;width++){
+   let best=null;
+   for(let left=Math.max(0,index-width);left<=Math.min(index,items.length-1-width);left++){
+     const right=left+width,lo=left?items[left-1].order+1:0,hi=right+1<items.length?items[right+1].order-1:100000;
+     if(hi-lo<width)continue;
+     let previous=lo-1,order=null,distance=0;const changes=[];
+     for(let j=left;j<=right;j++){
+       const item=items[j],desired=item.id===newId?desiredNew:item.order;
+       const value=Math.max(previous+1,Math.min(hi-(right-j),desired));
+       previous=value;
+       if(item.id===newId)order=value;
+       else if(value!==item.order){changes.push({...item,order:value});distance+=Math.abs(value-item.order)}
+     }
+     if(!best||changes.length<best.changes.length||(changes.length===best.changes.length&&distance<best.distance))best={order,changes,distance};
+   }
+   if(best)return best;
+ }
+ throw Error('No available integer Order in this parent');
+}
+function deletionBlockers(id,all){
+ return all.filter(c=>c.id!==id&&(c.parent===id||sourceIds(c).includes(id)));
+}
+function assertCardGraph(all){
+ const byId=new Map(all.map(c=>[c.id,c]));
+ if(byId.size!==all.length)throw Error('Duplicate card ID');
+ for(const c of all){
+   if(c.parent){
+     const p=byId.get(c.parent);
+     if(!p||p.id===c.id||p.story!==c.story||!((c.type==='sequence'&&p.type==='chapter')||(c.type==='episode'&&['chapter','sequence'].includes(p.type))))throw Error('Invalid parent for '+c.title);
+   }
+   validateSourceReferences(c,all);
+ }
+}
+function assertStructuralSnapshot(snapshot,listing){
+ if(!snapshot||!Array.isArray(listing)||listing.length>=1000)throw Error('Cannot verify complete remote Story Card directory; drafts retained.');
+ const actual=new Map();
+ for(const f of listing.filter(f=>f.type==='file'&&f.name.endsWith('.json'))){
+   const id=f.name.slice(0,-5);
+   if(!idPattern.test(id)||typeof f.sha!=='string'||actual.has(id))throw Error('Invalid remote Story Card listing; drafts retained.');
+   actual.set(id,f.sha);
+ }
+ if(actual.size!==snapshot.size||[...snapshot].some(([id,sha])=>actual.get(id)!==sha))throw Error('Remote Story Cards changed since structural staging. Drafts retained; copy your edits before refreshing. No commit made.');
 }
 function displayedTags(c,all=effectiveCards()){return isAggregate(c)?uniqueStoryTags(episodeChildren(c,all).flatMap(x=>tagParts(x.tags))):uniqueStoryTags(tagParts(c.tags))}
 function parseManuscriptAnnotations(raw){
@@ -461,7 +519,10 @@ const batchBar=$('storyCardActions');
 const batchCount=$('storyStagedCount'),loadedCount=$('storyLoadedCount');
 const batchCommit=document.createElement('button');batchCommit.type='button';batchCommit.textContent='Review & commit all';
 const batchDiscard=document.createElement('button');batchDiscard.type='button';batchDiscard.textContent='Discard all drafts';
-batchBar.append(batchCommit,batchDiscard);
+const undoDeletion=document.createElement('button');undoDeletion.type='button';undoDeletion.textContent='Undo deletion';undoDeletion.hidden=true;undoDeletion.onclick=()=>void showDeletedCards();
+batchBar.append(batchCommit,batchDiscard,undoDeletion);
+const batchCommitHome=document.createComment('original batch commit position');batchCommit.before(batchCommitHome);
+const undoDeletionHome=document.createComment('original undo deletion position');undoDeletion.before(undoDeletionHome);
 $('storySave').textContent='Stage card changes';
 const status=s=>{$('storyStatus').textContent=s};
 const path=id=>{if(!idPattern.test(id))throw Error('Invalid card ID');return '/contents/story-cards/'+id+'.json'};
@@ -647,7 +708,7 @@ function renderHistory(){
 
 export function clearStories(message=''){
   if(storyCommitDialog?.open)storyCommitDialog.close('cancel');
-  exitStoryFullscreen(false);resetHistory();resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();manuscriptCleanPreview=false;epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
+  exitStoryFullscreen(false);resetHistory();resetDaily();if(manuscriptFontDialog.open)manuscriptFontDialog.close();if(tagSizeDialog.open)tagSizeDialog.close();clearGraph();pending.clear();originals.clear();clearStructuralDrafts();manuscriptCleanPreview=false;epoch++;adminApi=null;base=null;branch=null;repoId=null;busy=false;cards=[];current=null;baseline=null;
   $('storyWorkspace').hidden=true;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyParent').replaceChildren();$('storyId').textContent='';$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;unassignedChapterOnly.checked=false;emptyManuscriptOnly.checked=false;filledManuscriptOnly.checked=false;aiDraftedOnly.checked=false;$('storyList').replaceChildren();$('storyMetrics').textContent='';setBusy(false);status(message);
 }
 function setBusy(value){busy=value;for(const el of $('storyPanel').querySelectorAll('input,textarea,select,button'))el.disabled=value;floatToggle.disabled=value||reducedMotion.matches;renderTags();updateBatch();floatSync()}
@@ -673,9 +734,26 @@ function validate(c,id){
 }
 function formCard(){const c={version:1,id:current.id};for(const [key,id] of Object.entries(fields))c[key]=['order','targetEpisodes'].includes(key)?Number($(id).value):$(id).value;c.sourceSeeds=[...current.sourceSeeds];return c}
 function dirtyCard(){return !!current&&JSON.stringify(formCard())!==baseline}
-function updateBatch(){historyTrigger.disabled=busy||!current?.sha;updateSeedEditor();renderProvenance();updateManuscriptReader();updateManuscriptCount();loadedCount.textContent='Loaded '+cards.length+' cards';batchCount.textContent='Staged '+pending.size+' cards'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!pending.size&&!dirtyCard());batchDiscard.disabled=busy||(!pending.size&&!dirtyCard());$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha);syncStoryFullscreen()}
+function updateBatch(){historyTrigger.disabled=busy||!current?.sha;updateSeedEditor();renderProvenance();updateManuscriptReader();updateManuscriptCount();loadedCount.textContent='Loaded '+cards.length+' cards';batchCount.textContent='Staged '+pending.size+' cards · '+deletedCards.size+' deletion(s)'+(dirtyCard()?' · current card has unstaged edits':'');batchCommit.disabled=busy||(!stagedCount()&&!dirtyCard());batchDiscard.disabled=busy||(!stagedCount()&&!dirtyCard());undoDeletion.hidden=!deletedCards.size;undoDeletion.disabled=busy;$('storySave').disabled=busy||!current||(!dirtyCard()&&!!current.sha);syncStoryFullscreen()}
 function stage(){if(!current)return;if(!$('storyEdit').reportValidity())throw Error('Complete required card fields');const c=validate(formCard(),current.id);assertAnnotationSyntax(c.manuscript);validateSourceReferences(c,effectiveCards());if(isAggregate(c)&&(c.manuscript||c.tags))throw Error('Move existing manuscript and tags to Episodes before staging a Chapter or Sequence');const original=originals.get(c.id);if(original&&sameCard(c,original.card)){pending.delete(c.id)}else{pending.set(c.id,{card:c,sha:current.sha})}baseline=JSON.stringify(c);cards=cards.filter(x=>x.id!==c.id);cards.push(c);render();renderTags();updateBatch();status(pending.size+' card(s) staged locally; not committed')}
 function leaveCard(){if(dirtyCard())stage();return true}
+function stageCardValue(c){
+ const old=originals.get(c.id),draft=pending.get(c.id);
+ if(old&&sameCard(c,old.card))pending.delete(c.id);
+ else pending.set(c.id,{card:c,sha:draft?draft.sha:old?.sha??null});
+ cards=cards.filter(x=>x.id!==c.id);cards.push(c);
+}
+function openLocalCard(c){
+ openCard(c,pending.get(c.id)?.sha??originals.get(c.id)?.sha??null);
+}
+function hideCurrentCard(){
+ current=null;baseline=null;manuscriptCleanPreview=false;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent='';
+}
+function focusStructuralDestination(id){
+ if(current?.id!==id)return;
+ if(storyFullscreenActive())focusStoryFullscreen();else $('storyTitle').focus({preventScroll:true});
+ resetEpisodeScroll();
+}
 function sortedParentCards(all,type,project,selfId){
  const expected=type==='sequence'?['chapter']:type==='episode'?['chapter','sequence']:[];
  return all.filter(c=>expected.includes(c.type)&&c.story===project&&c.id!==selfId)
@@ -684,9 +762,9 @@ function sortedParentCards(all,type,project,selfId){
 function parentOptions(selected=''){const root=$('storyParent');root.replaceChildren(new Option('Unassigned / root',''));const type=$('storyType').value,project=$('storyProject').value;for(const c of sortedParentCards(cards,type,project,current?.id))root.add(new Option(c.title,c.id));if(selected&&!Array.from(root.options).some(o=>o.value===selected)){const opt=new Option('Invalid or missing parent',selected);root.add(opt)}root.value=selected}
 function openCard(c,sha=null){manuscriptCleanPreview=false;if(historyDialog.open){historyDialog.close();clearHistoryView()}current={id:c.id,sha,type:c.type,sourceSeeds:[...sourceIds(c)]};sourceSearch.value='';sourceSelect.replaceChildren();$('storyEdit').hidden=false;$('storyId').textContent=c.id;for(const [key,id] of Object.entries(fields))if(key!=='parent')$(id).value=c[key];parentOptions(c.parent);baseline=JSON.stringify(formCard());tagSearch.value='';renderTags();updateBatch();}
 function render(){syncGraph();const q=$('storySearch').value.trim().toLowerCase(),type=$('storyFilter').value,byId=new Map(cards.map(c=>[c.id,c]));const root=$('storyList');root.replaceChildren();$('storyMetrics').textContent= TYPES.map(t=>t+': '+cards.filter(c=>c.type===t).length).join(' · ')+' · '+cards.filter(c=>c.status==='complete').length+' complete';for(const c of [...cards].sort((a,b)=>a.story.localeCompare(b.story)||TYPES.indexOf(a.type)-TYPES.indexOf(b.type)||a.order-b.order||a.title.localeCompare(b.title))){if(aiDraftedOnly.checked&&!isAiDraftedSeed(c)||filledManuscriptOnly.checked&&(!isSeed(c)||cleanManuscript(c.manuscript).trim()==='')||emptyManuscriptOnly.checked&&(!isSeed(c)||cleanManuscript(c.manuscript).trim()!=='')||unassignedChapterOnly.checked&&(c.type!=='episode'||hasAssignedChapter(c,byId))||unlinkedOnly.checked&&(!isSeed(c)||derivedEpisodes(c.id,cards).length)||type&&type!==c.type||q&&!Object.values(c).join(' ').toLowerCase().includes(q)||!graphAllows(c.id))continue;const b=document.createElement('button');b.type='button';b.className='search-result';const title=document.createElement('span');title.className='result-title';title.textContent=c.title;const meta=document.createElement('span');meta.className='result-meta';meta.textContent=c.story+' · '+c.type+' · '+c.order+' · '+c.status+(c.type==='episode'&&sourceIds(c).length?' · '+sourceIds(c).length+' sources':isSeed(c)?' · '+derivedEpisodes(c.id,cards).length+' derived':'')+(pending.has(c.id)?' · STAGED':'');const length=document.createElement('span');length.className='result-meta';length.dataset.cardId=c.id;length.textContent=cardLengthText(c);b.append(title,meta,length);b.onclick=()=>editCard(c.id);root.append(b)}}
-async function refresh(){resetHistory();await verify();const root=await request('/contents'+ref());if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+ref()):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+ref());const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('');void ensureDaily(true)}
+async function refresh(){resetHistory();await verify();const head=(await request('/git/ref/heads/'+branch.split('/').map(encodeURIComponent).join('/'))).object.sha;const query='?ref='+encodeURIComponent(head);const root=await request('/contents'+query);if(!Array.isArray(root))throw Error('Cannot verify Contents access');const listing=root.some(f=>f.name==='story-cards')?await request('/contents/story-cards'+query):null;if(listing!==null&&!Array.isArray(listing))throw Error('Invalid card directory');if(listing&&listing.length>=1000)throw Error('Card directory limit reached; refusing partial index');const files=(listing||[]).filter(f=>f.type==='file'&&f.name.endsWith('.json'));const next=[],nextOriginals=new Map();for(let i=0;i<files.length;i+=6){const batch=await Promise.all(files.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const data=await request(path(id)+query);const card=validate(JSON.parse(decode(data)),id);nextOriginals.set(id,{card,sha:data.sha});return card}));next.push(...batch)}cards=next;originals.clear();for(const [id,original] of nextOriginals)originals.set(id,original);$('storyWorkspace').hidden=false;render();updateBatch();status('');void ensureDaily(true)}
 async function loadRepository(api){
-  if(busy||((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and reload repository?')))return;
+  if(busy||((stagedCount()||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and reload repository?')))return;
   const name=$('storyRepo').value.trim();
   clearStories();adminApi=api;
   if(!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name)||name.toLowerCase()==='lazyjobseeker.github.io'){status('Choose a separate private repository.');return}
@@ -695,7 +773,7 @@ async function loadRepository(api){
 }
 export function showStories(api){if(!adminApi){adminApi=api;loadRepository(api)}else{syncGraph();cy?.resize();void ensureDaily()}}
 $('storyLoad').onclick=()=>{if(adminApi)loadRepository(adminApi)};
-$('storyRefresh').onclick=()=>run(async()=>{if((pending.size||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and refresh?'))return;pending.clear();try{await refresh()}catch(err){const api=adminApi;clearStories('Card loading refused: '+err.message);adminApi=api;return}current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent=''});
+$('storyRefresh').onclick=()=>run(async()=>{if((stagedCount()||dirtyCard())&&!window.confirm('Discard all local Story Card drafts and refresh?'))return;pending.clear();clearStructuralDrafts();try{await refresh()}catch(err){const api=adminApi;clearStories('Card loading refused: '+err.message);adminApi=api;return}current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent=''});
 function newCard(type='episode'){
  if(!active()||busy)return;
  try{leaveCard()}catch(err){status(err.message);return}
@@ -756,6 +834,86 @@ createEpisodeButton.onclick=()=>{
 $('storyEdit').addEventListener('input',updateBatch);
 $('storyEdit').addEventListener('change',updateBatch);
 $('storyEdit').onsubmit=e=>{e.preventDefault();if(!busy)try{stage()}catch(err){status(err.message)}};
+// Use editor-local dialogs in native fullscreen, and a body dialog when no card is open.
+function structuralDialog({title,message,action,choices=null,initial=null}){
+ return new Promise((resolve,reject)=>{
+  const dialog=document.createElement('dialog');dialog.setAttribute('aria-label',title);
+  const heading=document.createElement('h3');heading.textContent=title;
+  const desc=document.createElement('p');desc.style.whiteSpace='pre-wrap';desc.textContent=message;
+  const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;justify-content:flex-end';
+  const cancel=document.createElement('button'),confirm=document.createElement('button');cancel.type=confirm.type='button';cancel.textContent='Cancel';confirm.textContent=action;
+  let field=null;
+  if(choices){field=document.createElement('select');field.setAttribute('aria-label','Deleted card');for(const item of choices)field.add(new Option(item.title,item.id))}
+  else if(initial!==null){field=document.createElement('input');field.type='text';field.maxLength=200;field.value=initial;field.placeholder='Episode title';field.setAttribute('aria-label','Episode title');field.autocomplete='off'}
+  dialog.append(heading,desc);
+  if(field){dialog.append(field);field.addEventListener('input',()=>{confirm.disabled=!field.value.trim()});field.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(!confirm.disabled)confirm.click()}});confirm.disabled=!field.value.trim()}
+  actions.append(cancel,confirm);dialog.append(actions);
+  let answer=null;cancel.onclick=()=>dialog.close('cancel');confirm.onclick=()=>{answer=field?field.value.trim():true;dialog.close('confirm')};
+  (storyFullscreenActive()?storyEditorForm:document.body).append(dialog);storyCommitDialog=dialog;
+  const cleanup=()=>{if(storyCommitDialog===dialog)storyCommitDialog=null;dialog.remove()};
+  dialog.addEventListener('close',()=>{const result=dialog.returnValue==='confirm'?answer:null;cleanup();resolve(result)},{once:true});
+  try{dialog.showModal();(field||cancel).focus()}catch(err){cleanup();reject(err)}
+ });
+}
+async function insertEpisode(direction){
+ let destination=null;
+ await run(async()=>{
+  if(!current||!storyFullscreenActive())return;
+  const anchor=validate(formCard(),current.id),all=effectiveCards(),parent=narrativeParent(anchor,all);
+  if(anchor.type!=='episode'||!parent)throw Error('Select an Episode with a valid parent before inserting.');
+  const id=crypto.randomUUID(),siblings=orderedChildren(parent,all),plan=planEpisodeInsertion(siblings,anchor.id,direction,id);
+  const title=await structuralDialog({title:'Insert Episode '+direction,message:'Parent: '+parent.title+'\nOrder: '+plan.order+'\n'+plan.changes.length+' existing sibling Order(s) will change. All insertion changes must be committed together.',action:'Create & edit',initial:''});
+  if(title===null||current?.id!==anchor.id)return;
+  const next=validate({version:1,id,story:anchor.story,title,type:'episode',parent:anchor.parent,order:plan.order,status:'brainstorming',tags:'',targetEpisodes:0,notes:'',manuscript:'',sourceSeeds:[]},id);
+  const replacements=new Map(plan.changes.map(c=>[c.id,c]));
+  assertCardGraph([...all.map(c=>replacements.get(c.id)||c),next]);
+  for(const c of plan.changes){validate({...c},c.id);assertAnnotationSyntax(c.manuscript);if(c.id!==anchor.id&&!pending.has(c.id)&&!originals.has(c.id))throw Error('Missing original sibling metadata; refresh required.')}
+  assertAnnotationSyntax(anchor.manuscript);
+  if(dirtyCard()||(!current.sha&&!pending.has(anchor.id)))stage();
+  captureStructuralBase();insertionPending=true;
+  for(const c of plan.changes)stageCardValue(c);
+  stageCardValue(next);openLocalCard(next);destination=next.id;
+  render();renderTags();updateBatch();status('Episode inserted '+direction+' — '+plan.changes.length+' sibling Order(s) updated; staged as one batch, not committed.');
+ });
+ if(destination)focusStructuralDestination(destination);
+}
+async function deleteCurrentCard(){
+ let destination=null;
+ await run(async()=>{
+  if(!current)return;
+  const raw=formCard(),all=effectiveCards(),blockers=deletionBlockers(raw.id,all);
+  if(blockers.length)throw Error('Cannot delete "'+raw.title+'": resolve child / Source Seed references first: '+blockers.map(c=>c.title).join(', '));
+  let card=raw,draftOnly=false;
+  try{card=validate({...raw},raw.id)}catch(err){
+   if(current.sha||pending.has(raw.id)||originals.has(raw.id))throw err;
+   draftOnly=true;
+  }
+  const neighbors=episodeNeighbors(raw,all),parent=narrativeParent(raw,all),original=originals.get(raw.id),sha=original?.sha??current.sha??null;
+  const textual=all.filter(c=>c.id!==raw.id&&(c.notes.includes(raw.id)||c.manuscript.includes(raw.id)));
+  const message='Delete "'+(raw.title||'Untitled draft')+'" ('+raw.type+')?\n\nManuscript: '+charText(cleanManuscript(raw.manuscript))+' · Notes: '+charText(raw.notes)+'\n'+(sourceIds(raw).length?'Outgoing Source Seed links will be removed with this Episode; the Seeds themselves will remain.\n':'')+(textual.length?'Textual ID references remain in: '+textual.map(c=>c.title).join(', ')+'. Review them manually.\n':'')+(sha?'This will remove the file from the private branch when committed; Git history is retained.':'This uncommitted draft will be removed locally.')+'\n\nDeletion is staged only. Undo is available until the deletion batch is finalized.';
+  if(!await structuralDialog({title:'Stage card deletion',message,action:'Stage deletion'})||current?.id!==raw.id)return;
+  captureStructuralBase();deletedCards.set(raw.id,{card,sha,draftOnly});pending.delete(raw.id);cards=cards.filter(c=>c.id!==raw.id);
+  const target=[neighbors.next,neighbors.prev,parent,...cards].find(c=>c&&cards.some(x=>x.id===c.id));
+  if(target){openLocalCard(cards.find(c=>c.id===target.id));destination=target.id}else hideCurrentCard();
+  render();renderTags();updateBatch();status('Deletion staged: '+(raw.title||'Untitled draft')+' — Undo available; not committed.');
+ });
+ if(destination)focusStructuralDestination(destination);
+}
+async function showDeletedCards(){
+ let destination=null;
+ await run(async()=>{
+  if(!deletedCards.size)return;
+  const id=await structuralDialog({title:'Undo staged deletion',message:'Restore the selected card and its local edits. Restore any deleted parent or Source Seed first.',action:'Undo deletion',choices:[...deletedCards].map(([id,d])=>({id,title:(d.card.title||'Untitled draft')+' ('+d.card.type+')'}))});
+  if(id===null)return;
+  const d=deletedCards.get(id);if(!d)throw Error('Deletion no longer exists');
+  if(!d.draftOnly)assertCardGraph([...effectiveCards(),d.card]);
+  if(dirtyCard())stage();
+  deletedCards.delete(id);
+  if(d.draftOnly){openCard(d.card,null);baseline=null}else{stageCardValue(d.card);openLocalCard(d.card)}
+  releaseStructuralBase();destination=id;render();renderTags();updateBatch();status('Restored: '+(d.card.title||'Untitled draft')+' — deletion undone.');
+ });
+ if(destination)focusStructuralDestination(destination);
+}
 async function validateSingleEpisodeParent(card,head){
   if(card.type!=='episode')throw Error('Single-card commit is available for Episodes only.');
   if(originals.has(card.id)&&originals.get(card.id).card.type!=='episode')throw Error('Commit card type conversions using Review & commit all.');
@@ -770,38 +928,61 @@ async function validateSingleEpisodeParent(card,head){
   }
 }
 async function commitStoryEntries(entries,{singleEpisode=false}={}){
-  for(const {card} of entries)assertAnnotationSyntax(card.manuscript);
+  const structural=hasStructuralChanges(),deletions=structural?[...deletedCards.values()]:[];
+  if(structural&&(singleEpisode||entries.length!==pending.size||entries.some(x=>pending.get(x.card.id)!==x)))throw Error('Commit all staged structural changes together.');
+  for(const {card} of entries){validate({...card},card.id);assertAnnotationSyntax(card.manuscript)}
   await verify();
   const branchRef='/git/ref/heads/'+branch.split('/').map(encodeURIComponent).join('/');
-  const head=(await request(branchRef)).object.sha;
-  const parent=await request('/git/commits/'+head);
-  const tree=[];
+  const head=(await request(branchRef)).object.sha,query='?ref='+encodeURIComponent(head);
+  const parent=await request('/git/commits/'+head),tree=[];
+  if(structural){
+    // Check the full card directory at the exact head used to build the commit.
+    const listing=await request('/contents/story-cards'+query,'GET',undefined,true);
+    assertStructuralSnapshot(structuralBase,listing===null&&structuralBase?.size===0?[]:listing);
+    assertCardGraph(cards);
+    for(const {card} of deletions)if(deletionBlockers(card.id,cards).length||cards.some(c=>c.id===card.id))throw Error('Deletion references changed: '+card.title);
+  }
   if(singleEpisode)await validateSingleEpisodeParent(entries[0].card,head);
-  // Verify referenced Seed types at the same remote head used for this commit.
-  const stagedById=new Map(entries.map(x=>[x.card.id,x.card]));
+  const stagedById=new Map(entries.map(x=>[x.card.id,x.card])),removing=new Set(deletions.map(x=>x.card.id));
   const referenced=new Set(entries.flatMap(x=>sourceIds(x.card)));
   for(const id of referenced){
+    if(removing.has(id))throw Error('Source Seed is staged for deletion: '+id);
     if(stagedById.has(id)){if(!isSeed(stagedById.get(id)))throw Error('Source is not a Seed: '+id);continue}
-    const f=await request(path(id)+'?ref='+encodeURIComponent(head),'GET',undefined,true);
+    const f=await request(path(id)+query,'GET',undefined,true);
     if(!f||!isSeed(validate(JSON.parse(decode(f)),id)))throw Error('Remote source Seed missing or changed: '+id);
   }
+  const prepared=[];
   for(const {card,sha} of entries){
-    const existing=await request(path(card.id)+'?ref='+encodeURIComponent(head),'GET',undefined,true);
+    if(removing.has(card.id))throw Error('Card cannot be updated and deleted together: '+card.title);
+    const existing=await request(path(card.id)+query,'GET',undefined,true);
     if((existing?.sha||null)!==(sha||null))throw Error('Remote conflict: '+card.title+' — drafts retained; copy your edits before refreshing.');
-    const content=JSON.stringify(card,null,2)+'\n';
-    const blob=await request('/git/blobs','POST',{content:encode(content),encoding:'base64'});
+    prepared.push({card,content:encode(JSON.stringify(card,null,2)+'\n')});
+  }
+  for(const {card,sha} of deletions){
+    const existing=await request(path(card.id)+query,'GET',undefined,true);
+    if((existing?.sha||null)!==(sha||null))throw Error('Remote deletion conflict: '+card.title+' — drafts retained.');
+  }
+  for(const {card,content} of prepared){
+    const blob=await request('/git/blobs','POST',{content,encoding:'base64'});
     tree.push({path:'story-cards/'+card.id+'.json',mode:'100644',type:'blob',sha:blob.sha});
   }
-  const next=await request('/git/trees','POST',{base_tree:parent.tree.sha,tree});
-  const commit=await request('/git/commits','POST',{message:'Update '+entries.length+' story card(s)',tree:next.sha,parents:[head]});
-  await verify();
-  await request('/git/refs/heads/'+branch.split('/').map(encodeURIComponent).join('/'),'PATCH',{sha:commit.sha,force:false});
+  for(const {card,sha} of deletions)if(sha)tree.push({path:'story-cards/'+card.id+'.json',mode:'100644',type:'blob',sha:null});
+  let commit=null;
+  if(tree.length){
+    const next=await request('/git/trees','POST',{base_tree:parent.tree.sha,tree});
+    commit=await request('/git/commits','POST',{message:'Update '+entries.length+' story card(s)'+(deletions.some(d=>d.sha)?'; delete '+deletions.filter(d=>d.sha).length+' card(s)':''),tree:next.sha,parents:[head]});
+    await verify();
+    if((await request(branchRef)).object.sha!==head)throw Error('Remote branch advanced; drafts retained. Retry after reviewing conflicts.');
+    await request('/git/refs/heads/'+branch.split('/').map(encodeURIComponent).join('/'),'PATCH',{sha:commit.sha,force:false});
+  }
   for(let i=0;i<entries.length;i++){const c=entries[i].card,sha=tree[i].sha;originals.set(c.id,{card:c,sha});invalidateHistory(c.id);if(current?.id===c.id)current.sha=sha}
   for(const {card} of entries)pending.delete(card.id);
-  render();renderTags();updateBatch();status('Private commit: '+commit.sha+' · '+entries.length+' card(s)'+(pending.size?' · '+pending.size+' other card(s) remain staged':''));
+  for(const {card} of deletions){originals.delete(card.id);invalidateHistory(card.id)}
+  if(structural)clearStructuralDrafts();
+  render();renderTags();updateBatch();status(commit?'Private commit: '+commit.sha+' · '+entries.length+' updated · '+deletions.filter(d=>d.sha).length+' deleted'+(pending.size?' · '+pending.size+' other card(s) remain staged':''):'Local draft deletion(s) finalized; no remote commit needed.');
 }
 function canCommitCurrentEpisode(){
- return !!current&&formCard().type==='episode'&&(dirtyCard()||pending.has(current.id)||!current.sha);
+ return !hasStructuralChanges()&&!!current&&formCard().type==='episode'&&(dirtyCard()||pending.has(current.id)||!current.sha);
 }
 // Browser-native confirm can leave native fullscreen. Keep the confirmation
 // inside the editor's top layer while editing fullscreen.
@@ -835,15 +1016,15 @@ function commitCurrentEpisode(){return run(async()=>{
 })}
 batchCommit.onclick=()=>run(async()=>{
   if(dirtyCard())stage();
-  if(!pending.size)return status('No staged changes');
-  for(const c of cards){if(c.parent){const p=cards.find(x=>x.id===c.parent);if(!p||p.story!==c.story||!((c.type==='sequence'&&p.type==='chapter')||(c.type==='episode'&&['chapter','sequence'].includes(p.type))))throw Error('Invalid parent for '+c.title)}}
-  for(const c of cards)validateSourceReferences(c,cards);
-  const entries=[...pending.values()];
-  if(!window.confirm('Commit '+entries.length+' private Story Cards in ONE commit?\n\n'+entries.map(x=>x.card.title).join('\n')))return;
+  if(!stagedCount())return status('No staged changes');
+  assertCardGraph(cards);
+  const entries=[...pending.values()],deletions=[...deletedCards.values()];
+  const message='Review '+entries.length+' updated / new card(s), '+deletions.length+' staged deletion(s) in ONE batch.\n\n'+entries.map(x=>'Update: '+x.card.title).concat(deletions.map(x=>(x.sha?'DELETE: ':'Discard local draft: ')+(x.card.title||'Untitled draft'))).join('\n')+(deletions.length?'\n\nDeleted files will remain in Git history, but Undo ends when this batch is finalized.':'');
+  if(!await structuralDialog({title:'Review & commit all',message,action:entries.length||deletions.some(d=>d.sha)?'Commit batch':'Finalize local deletions'}))return;
   await commitStoryEntries(entries);
 });
-batchDiscard.onclick=()=>run(async()=>{if(!window.confirm('Discard all staged and unstaged Story Card changes?'))return;pending.clear();current=null;baseline=null;$('storyEdit').reset();$('storyEdit').hidden=true;$('storyId').textContent='';await refresh()});
-$('logout').addEventListener('click',e=>{if((pending.size||dirtyCard())&&!window.confirm('Log out and discard all uncommitted Story Card drafts?')){e.preventDefault();e.stopImmediatePropagation()}},true);
+batchDiscard.onclick=()=>run(async()=>{if(!window.confirm('Discard all staged and unstaged Story Card changes, including pending deletions?'))return;pending.clear();clearStructuralDrafts();hideCurrentCard();await refresh()});
+$('logout').addEventListener('click',e=>{if((stagedCount()||dirtyCard())&&!window.confirm('Log out and discard all uncommitted Story Card drafts?')){e.preventDefault();e.stopImmediatePropagation()}},true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void ensureDaily()});window.addEventListener('pagehide',()=>clearStories());window.addEventListener('pageshow',e=>{if(e.persisted)clearStories()});window.addEventListener('beforeunload',e=>{if(pending.size||dirtyCard()){e.preventDefault();e.returnValue=''}});
 
 const graphRoot=$('story-graph-ui'),canvas=graphRoot.querySelector('.tg-canvas'),frame=graphRoot.querySelector('.tg-frame'),graphStatus=graphRoot.querySelector('.tg-status');
@@ -926,7 +1107,7 @@ if(window.MutationObserver){const observer=new MutationObserver(()=>{if(!floatVi
 function clearGraph(){floatCancel();floatAnchors.clear();floatPointers.clear();floatHover=null;floatGrab=null;cy?.destroy();cy=null;graphKey='';selected=null;graphStatus.textContent='';frame.classList.remove('tg-expanded');if(document.fullscreenElement===frame)document.exitFullscreen().catch(()=>{});}
 function graphAllows(id){return !cy||graphRoot.hidden||!selected||!cy.getElementById('card:'+id).hasClass('dim')}
 function highlightGraph(){if(!cy)return;cy.elements().removeClass('dim focus neighbor match');if(selected){const near=selected.closedNeighborhood();cy.elements().difference(near).addClass('dim');selected.addClass('focus');selected.neighborhood('node').addClass('neighbor')}const q=$('storySearch').value.trim().toLowerCase();if(q)cy.nodes().filter(n=>n.data('label').toLowerCase().includes(q)).addClass('match');floatSync()}
-async function editCard(id,{resetScroll=false}={}){return run(async()=>{leaveCard();await verify();const draft=pending.get(id);if(draft){openCard(draft.card,draft.sha)}else{const f=await request(path(id)+ref());const c=validate(JSON.parse(decode(f)),id);cards=cards.map(x=>x.id===id?c:x);openCard(c,f.sha);originals.set(id,{card:c,sha:f.sha});render()}if(document.fullscreenElement===frame)await document.exitFullscreen().catch(()=>{});frame.classList.remove('tg-expanded');if(storyFullscreenActive())focusStoryFullscreen();else $('storyTitle').focus();if(resetScroll)resetEpisodeScroll();status(draft?'Loaded staged card':'Loaded private card')})}
+async function editCard(id,{resetScroll=false}={}){return run(async()=>{if(deletedCards.has(id))throw Error('Card is staged for deletion; Undo first.');leaveCard();await verify();const draft=pending.get(id);if(draft){openCard(draft.card,draft.sha)}else if(hasStructuralChanges()){const local=cards.find(c=>c.id===id);if(!local)throw Error('Card unavailable in staged snapshot');openLocalCard(local)}else{const f=await request(path(id)+ref());const c=validate(JSON.parse(decode(f)),id);cards=cards.map(x=>x.id===id?c:x);openCard(c,f.sha);originals.set(id,{card:c,sha:f.sha});render()}if(document.fullscreenElement===frame)await document.exitFullscreen().catch(()=>{});frame.classList.remove('tg-expanded');if(storyFullscreenActive())focusStoryFullscreen();else $('storyTitle').focus();if(resetScroll)resetEpisodeScroll();status(draft?'Loaded staged card':'Loaded private card')})}
 function syncGraph(){if(graphRoot.hidden||$('storyPanel').hidden||$('storyWorkspace').hidden)return;const key=JSON.stringify(cards.map(c=>[c.id,c.title,c.type,c.story,c.parent,c.tags,sourceIds(c)]));if(cy&&key===graphKey){cy.resize();highlightGraph();return}if(loading)return;const e=epoch;loading=Promise.resolve().then(async()=>{try{if(!window.cytoscape)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/js/cytoscape.min.js';script.onload=resolve;script.onerror=()=>reject(Error('Graph library unavailable'));document.head.append(script)});if(e!==epoch||graphRoot.hidden||$('storyPanel').hidden||$('storyWorkspace').hidden)return;clearGraph();const nodes=new Map(),edges=[],storyTags=tagCatalog(false),seedTags=tagCatalog(true);const add=(id,label,kind)=>nodes.set(id,{data:{id,label,kind}});const link=(source,target,kind='normal')=>edges.push({data:{id:'edge:'+edges.length,source,target,kind}});for(const c of cards){const id='card:'+c.id;add(id,c.title,c.type);const story='story:'+c.story;add(story,c.story,isSeed(c)?'seed-hub':'hub');if(c.parent&&cards.some(p=>p.id===c.parent))link(id,'card:'+c.parent);else link(id,story);for(const seedId of sourceIds(c))if(cards.some(x=>x.id===seedId&&isSeed(x)))link(id,'card:'+seedId,'provenance');for(const tag of isAggregate(c)?[]:new Set(c.tags.split(',').map(t=>t.trim()).filter(Boolean))){const tid='tag:'+c.story+':'+tagKey(tag);add(tid,(isSeed(c)?seedTags:storyTags).get(tagKey(tag))?.tag||tag,'hub');link(id,tid)}}cy=window.cytoscape({container:canvas,elements:[...nodes.values(),...edges],minZoom:.08,maxZoom:5,wheelSensitivity:.2,style:[{selector:'node',style:{'background-color':'#94a3b8',width:9,height:9,label:'','font-size':11,'text-valign':'bottom','text-margin-y':6,color:'#334155','text-wrap':'wrap','text-max-width':130,'text-background-color':'#fff','text-background-opacity':.9}},{selector:'node[kind="hub"]',style:{'background-color':'#364b60',width:22,height:22,label:'data(label)','font-weight':'bold'}},{selector:'node[kind="seed-hub"]',style:{'background-color':'#ad8a36',width:22,height:22,label:'data(label)','font-weight':'bold'}},{selector:'node[kind="seed"]',style:{'background-color':'#ad8a36'}},{selector:'node[kind="chapter"]',style:{'background-color':'#526c82',width:16,height:16,label:'data(label)'}},{selector:'node.hover-label, node.focus, node.neighbor, node.match',style:{label:'data(label)'}},{selector:'edge',style:{width:.75,'line-color':'#94a3b8',opacity:.4}},{selector:'edge[kind="provenance"]',style:{width:1.5,'line-style':'dashed','line-color':'#ad8a36','target-arrow-shape':'triangle','target-arrow-color':'#ad8a36','arrow-scale':.7,'curve-style':'bezier',opacity:.85}},{selector:'.dim',style:{opacity:.12}},{selector:'node.dim',style:{label:''}},{selector:'.focus, .match',style:{'border-width':2,'border-color':'#7895b2'}}],layout:{name:'cose',animate:false,fit:true,padding:45,randomize:true,nodeRepulsion:()=>18000,nodeOverlap:32,idealEdgeLength:()=>125,edgeElasticity:()=>180,gravity:0.08,componentSpacing:100,numIter:1800,initialTemp:250,coolingFactor:0.97,minTemp:1,nodeDimensionsIncludeLabels:true}});applyAdminGraphTheme(cy);graphKey=key;floatInit(cy);cy.on('mouseover','node',ev=>ev.target.addClass('hover-label'));cy.on('mouseout','node',ev=>ev.target.removeClass('hover-label'));cy.on('tap','node',ev=>{if(busy)return;const n=ev.target;if(n.id().startsWith('card:')){editCard(n.id().slice(5));return}selected=n;highlightGraph();render()});cy.on('tap',ev=>{if(ev.target===cy){selected=null;highlightGraph();render()}});graphStatus.textContent=cards.length+' Cards · '+edges.length+' Links · '+edges.filter(x=>x.data.kind==='provenance').length+' dashed Seed links';highlightGraph()}catch(err){if(e===epoch){clearGraph();graphStatus.textContent='Graph unavailable — '+(err?.message||'Unknown error')+' — list remains available'}}finally{loading=null;if(e!==epoch&&!graphRoot.hidden&&!$('storyPanel').hidden&&!$('storyWorkspace').hidden)syncGraph()}})}
 $('storyGraphToggle').onclick=()=>{graphRoot.hidden=!graphRoot.hidden;$('storyGraphToggle').textContent=graphRoot.hidden?'Show graph':'Hide graph';$('storyGraphToggle').setAttribute('aria-pressed',String(!graphRoot.hidden));selected=null;render();if(!graphRoot.hidden){cy?.resize();cy?.fit(undefined,35)}floatSync()};
 graphRoot.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{const a=b.dataset.action;if(a==='fullscreen'){try{if(document.fullscreenElement===frame)await document.exitFullscreen();else if(frame.requestFullscreen)await frame.requestFullscreen();else frame.classList.toggle('tg-expanded')}catch{frame.classList.toggle('tg-expanded')}cy?.resize();return}if(!cy)return;if(a==='reset'){selected=null;$('storySearch').value='';$('storyFilter').value='';unlinkedOnly.checked=false;unassignedChapterOnly.checked=false;emptyManuscriptOnly.checked=false;filledManuscriptOnly.checked=false;aiDraftedOnly.checked=false;highlightGraph();cy.fit(undefined,35);render();return}cy.zoom({level:Math.max(cy.minZoom(),Math.min(cy.maxZoom(),cy.zoom()*(a==='in'?1.2:1/1.2))),renderedPosition:{x:canvas.clientWidth/2,y:canvas.clientHeight/2}})});
@@ -941,7 +1122,12 @@ const storyFullOpen=document.createElement('button');storyFullOpen.type='button'
 const storyEpisodeNav=document.createElement('span');storyEpisodeNav.className='story-episode-nav';storyEpisodeNav.setAttribute('role','group');storyEpisodeNav.setAttribute('aria-label','Navigate narrative cards');
 const storyPrev=document.createElement('button'),storyNext=document.createElement('button'),storyUp=document.createElement('button');
 for(const [button,label] of [[storyPrev,'Prev'],[storyNext,'Next'],[storyUp,'↑ Parent']]){button.type='button';button.className='story-fullscreen-open';button.textContent=label;button.disabled=true}
-storyEpisodeNav.append(storyPrev,storyNext,storyUp);
+const storyBefore=document.createElement('button'),storyAfter=document.createElement('button');
+for(const [button,label,direction] of [[storyBefore,'+ Before','before'],[storyAfter,'+ After','after']]){
+ button.type='button';button.className='story-fullscreen-open';button.textContent=label;button.hidden=true;button.onclick=()=>void insertEpisode(direction);
+}
+const storyDelete=document.createElement('button');storyDelete.type='button';storyDelete.className='story-fullscreen-open';storyDelete.textContent='Delete…';storyDelete.title='Stage deletion of this card';storyDelete.onclick=()=>void deleteCurrentCard();
+storyEpisodeNav.append(storyPrev,storyNext,storyUp,storyBefore,storyAfter,storyDelete);
 storyFullOpen.after(storyEpisodeNav);
 const storyNavHome=document.createComment('original episode navigation position');storyEpisodeNav.before(storyNavHome);
 function syncEpisodeNav(){
@@ -956,6 +1142,9 @@ function syncEpisodeNav(){
  storyUp.disabled=busy||!parent||storyEditorForm.hidden;
  storyUp.title=parent?'Open '+parentLabel+': '+parent.title:'No assigned narrative parent';
  storyUp.setAttribute('aria-label',storyUp.title);
+ for(const b of [storyBefore,storyAfter]){b.hidden=!storyFullscreenActive()||c?.type!=='episode';b.disabled=busy||!parent||storyEditorForm.hidden||c?.type!=='episode'}
+ storyDelete.hidden=!c;storyDelete.disabled=busy||!c||storyEditorForm.hidden;
+ const blockers=c?deletionBlockers(c.id,all):[];storyDelete.title=blockers.length?'Deletion blocked by '+blockers.length+' child / Source Seed reference(s); click for details':'Stage deletion of this card';
 }
 function resetEpisodeScroll(){
  // Reset after the destination has been loaded and focused, never before staging.
@@ -990,7 +1179,8 @@ let storyFullNative=false;
 function storyFullscreenActive(){return storyEditorForm.classList.contains('story-editor-expanded')}
 function syncStoryFullscreen(){
  storyFullOpen.disabled=busy||!current||storyEditorForm.hidden;storyFullExit.disabled=false;syncEpisodeNav();
- storySingleCommit.hidden=!current||formCard().type!=='episode';storySingleCommit.disabled=busy||storyEditorForm.hidden||!canCommitCurrentEpisode();
+ storySingleCommit.hidden=!current||formCard().type!=='episode'||hasStructuralChanges();storySingleCommit.disabled=busy||storyEditorForm.hidden||!canCommitCurrentEpisode();
+ batchCommit.hidden=storyFullscreenActive()&&!hasStructuralChanges();batchCommit.textContent=storyFullscreenActive()?'Commit batch ('+stagedCount()+')':'Review & commit all';
  storyFullTitle.textContent=current?($('storyTitle').value||'Untitled card'):'';
  const statusText=$('storyStatus').textContent||'';
  storyFullStatus.textContent=storyFullscreenActive()?(statusText|| (current&&dirtyCard()?'Unstaged changes':'Ready')):'';
@@ -1004,7 +1194,7 @@ function enterStoryFullscreen(){
  if(busy||!current||storyEditorForm.hidden||storyFullscreenActive())return;
  storyFullNative=false;storyEditorForm.classList.add('story-editor-expanded');document.body.classList.add('story-editor-fullscreen-active');
  storyFullSide.append(storyProgress);storyProgress.style.margin='0';
- storyFullToolbar.hidden=false;storyFullOpen.setAttribute('aria-expanded','true');storyFullToolbar.insertBefore(storyEpisodeNav,storyFullStatus);storyFullToolbar.insertBefore(storyStageButton,storyFullExit);storyFullToolbar.insertBefore(storySingleCommit,storyFullExit);
+ storyFullToolbar.hidden=false;storyFullOpen.setAttribute('aria-expanded','true');storyFullToolbar.insertBefore(storyEpisodeNav,storyFullStatus);storyFullToolbar.insertBefore(storyStageButton,storyFullExit);storyFullToolbar.insertBefore(storySingleCommit,storyFullExit);storyFullToolbar.insertBefore(batchCommit,storyFullExit);storyFullToolbar.insertBefore(undoDeletion,storyFullExit);
  syncStoryFullscreen();floatSync();focusStoryFullscreen();
  if(storyEditorForm.requestFullscreen&&!document.fullscreenElement){
   try{Promise.resolve(storyEditorForm.requestFullscreen()).then(()=>{if(storyFullscreenActive()&&document.fullscreenElement===storyEditorForm)storyFullNative=true;else if(!storyFullscreenActive()&&document.fullscreenElement===storyEditorForm)document.exitFullscreen().catch(()=>{})}).catch(()=>{})}catch{}
@@ -1014,7 +1204,7 @@ function exitStoryFullscreen(restoreFocus=true){
  if(!storyFullscreenActive())return;
  storyEditorForm.classList.remove('story-editor-expanded');document.body.classList.remove('story-editor-fullscreen-active');
  storyProgressHome.after(storyProgress);storyProgress.style.margin='12px 0';
- storyStageHome.after(storyStageButton);storySingleCommitHome.after(storySingleCommit);storyNavHome.after(storyEpisodeNav);storyFullToolbar.hidden=true;storyFullOpen.setAttribute('aria-expanded','false');storyFullNative=false;
+ storyStageHome.after(storyStageButton);storySingleCommitHome.after(storySingleCommit);storyNavHome.after(storyEpisodeNav);batchCommitHome.after(batchCommit);undoDeletionHome.after(undoDeletion);batchCommit.hidden=false;batchCommit.textContent='Review & commit all';storyFullToolbar.hidden=true;storyFullOpen.setAttribute('aria-expanded','false');storyFullNative=false;
  if(document.fullscreenElement===storyEditorForm)document.exitFullscreen().catch(()=>{});
  floatSync();if(restoreFocus&&!storyEditorForm.hidden)storyFullOpen.focus({preventScroll:true});
 }
