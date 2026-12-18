@@ -150,6 +150,7 @@ body.story-editor-fullscreen-active{overflow:hidden}
 #storyEdit.story-editor-expanded .story-fullscreen-side{grid-column:2;grid-row:2;display:grid;grid-template-rows:minmax(0,4fr) minmax(0,3fr) minmax(0,3fr) auto;gap:8px;min-width:0;min-height:0;overflow:hidden}
 #storyEdit.story-editor-expanded .story-fullscreen-notes{grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;margin:0;overflow:hidden}
 #storyEdit.story-editor-expanded :is(#storyManuscript,#storyNotes,.story-manuscript-reader){flex:1 1 0;min-height:0;height:0;max-height:none;width:100%;resize:none;overflow:auto}
+#storyEdit.story-editor-expanded #storyNotes{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;overflow-x:hidden;overflow-y:auto}
 #storyEdit.story-editor-expanded .editor-body-heading{flex:none;flex-wrap:wrap}
 #storyEdit.story-editor-expanded .story-fullscreen-tags{grid-row:2}
 #storyEdit.story-editor-expanded .story-fullscreen-sources{grid-row:3}
