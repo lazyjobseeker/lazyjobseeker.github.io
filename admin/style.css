@@ -173,6 +173,31 @@ html[data-theme="dark"] .story-fullscreen-status{color:var(--admin-muted)}
   #storyEdit.story-editor-expanded .story-fullscreen-status{max-width:100%;flex-basis:100%}
 }
 
+/* Signed Writing Buffer: zero in the center, daily target at +100%. */
+.writing-buffer-gauge{container-type:inline-size;min-width:0}
+.writing-buffer-track{position:relative;height:10px;border-radius:3px;background:#dce2e9}
+.writing-buffer-fill{position:absolute;top:0;bottom:0;border-radius:2px}
+.writing-buffer-deficit{color:#b42318;font-weight:600}
+.writing-buffer-surplus{color:#175ea8;font-weight:600}
+.writing-buffer-fill.writing-buffer-deficit{background:#c7493e}
+.writing-buffer-fill.writing-buffer-surplus{background:#3178bf}
+.writing-buffer-zero-marker,.writing-buffer-target-marker{position:absolute;top:-2px;bottom:-2px;width:0;transform:translateX(-1px);pointer-events:none}
+.writing-buffer-zero-marker{left:50%;border-left:2px solid currentColor}
+.writing-buffer-target-marker{border-left:2px dashed currentColor}
+.writing-buffer-axis{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;position:relative;margin-top:3px;font-size:.75em;color:#526174;font-variant-numeric:tabular-nums}
+.writing-buffer-tick-min{grid-column:1;justify-self:start}
+.writing-buffer-tick-zero{grid-column:2;justify-self:center}
+.writing-buffer-tick-max{grid-column:3;justify-self:end}
+.writing-buffer-tick-target{display:none;position:absolute;left:75%;transform:translateX(-50%)}
+@container (min-width:240px){.writing-buffer-tick-target{display:block}}
+.writing-buffer-caption{font-size:.8em;color:#526174;overflow-wrap:anywhere;margin-top:2px}
+html[data-theme="dark"] .writing-buffer-track{background:#46566b}
+html[data-theme="dark"] .writing-buffer-deficit{color:#ff9b93}
+html[data-theme="dark"] .writing-buffer-surplus{color:#8dc2ff}
+html[data-theme="dark"] .writing-buffer-fill.writing-buffer-deficit{background:#ec7569}
+html[data-theme="dark"] .writing-buffer-fill.writing-buffer-surplus{background:#6baaf1}
+html[data-theme="dark"] :is(.writing-buffer-axis,.writing-buffer-caption){color:var(--admin-muted)}
+
 /* Inline manuscript annotations */
 .story-annotation-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;flex:none;margin:4px 0;font-size:12px}
 .story-annotation-toolbar button{font-size:inherit;padding:4px 7px;margin:0;white-space:normal}

@@ -438,7 +438,41 @@ function bufferStart(){const [y,m,d]=bufferStartDate.split('-').map(Number);retu
 function calendarDay(d){return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000}
 function bufferDays(day){return Math.max(0,calendarDay(day)-calendarDay(bufferStart()))}
 function writingBuffer(total,baseline,day){return total-baseline-dailyGoal*bufferDays(day)}
-function bufferScale(value){return Math.max(dailyGoal*2,Math.ceil(Math.max(0,value)/dailyGoal)*dailyGoal)}
+// The range is symmetric around zero, so equal deficits and surpluses have equal lengths.
+function bufferScale(value){return Math.max(dailyGoal*2,Math.ceil(Math.abs(value)/dailyGoal)*dailyGoal)}
+function renderWritingBuffer(story,delta,detail,row){
+  const range=bufferScale(delta);
+  const percent=100*delta/dailyGoal;
+  const targetPosition=50+50*dailyGoal/range;
+  const fillWidth=50*Math.abs(delta)/range;
+  const signed=(value,formatted)=>(value>0?'+':value<0?'−':'')+formatted;
+  const deficit=delta<0;
+  detail.textContent=signed(delta,Math.abs(delta).toLocaleString())+' chars · '+signed(percent,Math.abs(percent).toFixed(2))+'%';
+  detail.classList.add(deficit?'writing-buffer-deficit':delta>0?'writing-buffer-surplus':'writing-buffer-neutral');
+  const remaining=dailyGoal-delta;
+  const status=remaining>0
+    ?(deficit?'Behind by '+Math.abs(delta).toLocaleString()+' chars · ':'')+remaining.toLocaleString()+" chars to today's target"
+    :"Today's target met"+(remaining<0?' · '+Math.abs(remaining).toLocaleString()+' chars ahead':'');
+  const gauge=document.createElement('div');gauge.className='writing-buffer-gauge';
+  const track=document.createElement('div');track.className='writing-buffer-track';
+  track.setAttribute('role','meter');track.setAttribute('aria-label',story+' writing buffer');
+  track.setAttribute('aria-valuemin',String(-range));track.setAttribute('aria-valuemax',String(range));track.setAttribute('aria-valuenow',String(delta));
+  track.setAttribute('aria-valuetext',detail.textContent+' · '+status);
+  track.title="Center: 0% (caught up). Dashed marker: today's target (+100%).";
+  const fill=document.createElement('span');fill.className='writing-buffer-fill '+(deficit?'writing-buffer-deficit':'writing-buffer-surplus');
+  fill.style.left=(deficit?50-fillWidth:50)+'%';fill.style.width=fillWidth+'%';fill.setAttribute('aria-hidden','true');track.append(fill);
+  const zeroMarker=document.createElement('span');zeroMarker.className='writing-buffer-zero-marker';zeroMarker.setAttribute('aria-hidden','true');track.append(zeroMarker);
+  const targetMarker=document.createElement('span');targetMarker.className='writing-buffer-target-marker';targetMarker.style.left=targetPosition+'%';targetMarker.setAttribute('aria-hidden','true');track.append(targetMarker);
+  gauge.append(track);
+  const axis=document.createElement('div');axis.className='writing-buffer-axis';axis.setAttribute('aria-hidden','true');
+  const ticks=[['min','−'+(100*range/dailyGoal)+'%'],['zero','0%'],['max','+'+(100*range/dailyGoal)+'%']];
+  // Label the +100% marker when enough room is available; the dashed marker itself is always shown.
+  if(range===dailyGoal*2)ticks.push(['target','+100%']);
+  for(const [position,text] of ticks){const tick=document.createElement('span');tick.className='writing-buffer-tick-'+position;tick.textContent=text;axis.append(tick)}
+  gauge.append(axis);
+  const caption=document.createElement('div');caption.className='writing-buffer-caption';caption.textContent=status;
+  row.append(gauge,caption);
+}
 let dailyBaseline=null,dailyDay='',dailyLoading=false,dailyError=false,dailyTimer=null;
 function localMidnight(){const d=new Date();d.setHours(0,0,0,0);return d}
 function storyTotals(all){const totals=new Map();for(const c of all){if(isSeed(c))continue;const story=c.story.trim()||'Unassigned';totals.set(story,(totals.get(story)||0)+(c.type==='episode'&&!isAiDraftedEpisode(c)?countManuscriptChars(c.manuscript):0))}return totals}
@@ -505,8 +539,7 @@ function updateStoryProgress(all){
     const dailyDetail=document.createElement('span');dailyLabel.append(dailyName,dailyDetail);row.append(dailyLabel);
     if(invalidStories.has(story)){dailyDetail.textContent='Repair malformed annotations for an accurate Writing Buffer.';}else if(dailyBaseline!==null&&dailyDay===localMidnight().toISOString()){
       const delta=writingBuffer(total,dailyBaseline.get(story)||0,localMidnight());
-      dailyDetail.textContent=delta.toLocaleString()+' / '+dailyGoal.toLocaleString()+' chars · '+(100*delta/dailyGoal).toFixed(2)+'%';
-      const dailyBar=document.createElement('progress');dailyBar.max=bufferScale(delta);dailyBar.value=Math.max(0,delta);dailyBar.style.width='100%';dailyBar.style.height='10px';dailyBar.style.display='block';dailyBar.setAttribute('aria-label',story+' writing buffer');dailyBar.setAttribute('aria-valuetext',dailyDetail.textContent);const track=document.createElement('div');track.style.position='relative';track.append(dailyBar);const marker=document.createElement('span');marker.style.cssText='position:absolute;top:0;bottom:0;width:2px;background:currentColor;pointer-events:none';marker.style.left=(100*dailyGoal/dailyBar.max)+'%';marker.title='100% daily target';track.append(marker);row.append(track);const scale=document.createElement('div');scale.style.cssText='display:flex;justify-content:space-between;font-size:0.75em;opacity:.75';const zero=document.createElement('span');zero.textContent='0%';const max=document.createElement('span');max.textContent=(100*dailyBar.max/dailyGoal)+'%';scale.append(zero,max);row.append(scale);
+      renderWritingBuffer(story,delta,dailyDetail,row);
     }else{dailyDetail.textContent=dailyError?'Unavailable — refresh to retry':'Loading writing buffer baseline…'}
     storyProgress.append(row);
   }
