@@ -434,9 +434,21 @@ const countChars=value=>Array.from(value).length;
 const charText=value=>countChars(value).toLocaleString()+' chars';
 const manuscriptGoal=1000000, dailyGoal=5000;
 const bufferStartDate='2026-12-10';
-function bufferStart(){const [y,m,d]=bufferStartDate.split('-').map(Number);return new Date(y,m-1,d)}
-function calendarDay(d){return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000}
-function bufferDays(day){return Math.max(0,calendarDay(day)-calendarDay(bufferStart()))}
+const bufferTimeZone='America/Los_Angeles';
+// Exclusive cutoff: 2026-12-10 00:00 PST. Keep the original baseline when travelling.
+const bufferBaselineUntil='2026-12-10T07:59:59.999Z';
+const bufferDateFormat=new Intl.DateTimeFormat('en-US',{timeZone:bufferTimeZone,calendar:'gregory',numberingSystem:'latn',year:'numeric',month:'2-digit',day:'2-digit'});
+function bufferDayKey(day=new Date()){
+  const parts=Object.fromEntries(bufferDateFormat.formatToParts(day).map(p=>[p.type,p.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+}
+function bufferDays(day){return Math.max(0,(Date.parse(bufferDayKey(day)+'T00:00:00Z')-Date.parse(bufferStartDate+'T00:00:00Z'))/86400000)}
+function nextBufferMidnight(now=new Date()){
+  // Find the first instant of the next Pacific calendar day (including 23/25-hour DST days).
+  const day=bufferDayKey(now);let lo=now.getTime(),hi=lo+26*3600000;
+  while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(bufferDayKey(new Date(mid))===day)lo=mid;else hi=mid}
+  return hi;
+}
 function writingBuffer(total,baseline,day){return total-baseline-dailyGoal*bufferDays(day)}
 // The range is symmetric around zero, so equal deficits and surpluses have equal lengths.
 function bufferScale(value){return Math.max(dailyGoal*2,Math.ceil(Math.abs(value)/dailyGoal)*dailyGoal)}
@@ -474,39 +486,35 @@ function renderWritingBuffer(story,delta,detail,row){
   row.append(gauge,caption);
 }
 let dailyBaseline=null,dailyDay='',dailyLoading=false,dailyError=false,dailyTimer=null;
-function localMidnight(){const d=new Date();d.setHours(0,0,0,0);return d}
 function storyTotals(all){const totals=new Map();for(const c of all){if(isSeed(c))continue;const story=c.story.trim()||'Unassigned';totals.set(story,(totals.get(story)||0)+(c.type==='episode'&&!isAiDraftedEpisode(c)?countManuscriptChars(c.manuscript):0))}return totals}
 function resetDaily(){clearTimeout(dailyTimer);dailyTimer=null;dailyBaseline=null;dailyDay='';dailyLoading=false;dailyError=false}
-function scheduleDaily(){clearTimeout(dailyTimer);const next=localMidnight();next.setDate(next.getDate()+1);dailyTimer=setTimeout(()=>{if(active()&&!$('storyWorkspace').hidden)ensureDaily(true)},Math.max(1000,next-Date.now()+100))}
+function scheduleDaily(){clearTimeout(dailyTimer);dailyTimer=setTimeout(()=>{if(active()&&!$('storyWorkspace').hidden)ensureDaily(true)},Math.max(1000,nextBufferMidnight()-Date.now()+100))}
 async function ensureDaily(force=false){
   if(!active()||$('storyWorkspace').hidden||dailyLoading)return;
-  const day=localMidnight().toISOString();
+  const day=bufferDayKey();
   if(!force&&dailyDay===day)return;
   const e=epoch;dailyDay=day;dailyBaseline=null;dailyError=false;dailyLoading=true;updateStoryProgress(effectiveCards());
   try{
     await verify();
-    const commits=await request('/commits?sha='+encodeURIComponent(branch)+'&until='+encodeURIComponent(new Date(bufferStart().getTime()-1).toISOString())+'&per_page=1');
-    if(!Array.isArray(commits))throw Error('Invalid history');
+    const commits=await request('/commits?sha='+encodeURIComponent(branch)+'&until='+encodeURIComponent(bufferBaselineUntil)+'&per_page=1');
+    if(!Array.isArray(commits)||!commits[0]?.sha)throw Error('Writing Buffer baseline commit unavailable');
+    const query='?ref='+encodeURIComponent(commits[0].sha);
+    const root=await request('/contents'+query);
+    if(!Array.isArray(root)||!root.some(f=>f.name==='story-cards'&&f.type==='dir'))throw Error('Historical Story Card directory unavailable');
+    const files=await request('/contents/story-cards'+query);
+    if(!Array.isArray(files)||files.length>=1000)throw Error('Historical card listing incomplete');
+    const entries=files.filter(f=>f.type==='file'&&f.name.endsWith('.json'));
+    if(!entries.length)throw Error('Historical Story Cards unavailable');
     const totals=new Map();
-    if(commits.length){
-      const query='?ref='+encodeURIComponent(commits[0].sha);
-      const root=await request('/contents'+query);
-      if(!Array.isArray(root))throw Error('Invalid historical root');
-      if(root.some(f=>f.name==='story-cards')){
-        const files=await request('/contents/story-cards'+query);
-        if(!Array.isArray(files)||files.length>=1000)throw Error('Historical card listing incomplete');
-        const entries=files.filter(f=>f.type==='file'&&f.name.endsWith('.json'));
-        const bySha=new Map([...originals.values()].map(o=>[o.sha,o.card]));
-        for(let i=0;i<entries.length;i+=6){
-          const batch=await Promise.all(entries.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const cached=bySha.get(f.sha);if(cached?.id===id)return cached;const data=await request(path(id)+query);return validate(JSON.parse(decode(data)),id)}));
-          for(const c of batch)if(c.type==='episode'&&!isAiDraftedEpisode(c))assertAnnotationSyntax(c.manuscript);
-          for(const [story,n] of storyTotals(batch))totals.set(story,(totals.get(story)||0)+n);
-        }
-      }
+    const bySha=new Map([...originals.values()].map(o=>[o.sha,o.card]));
+    for(let i=0;i<entries.length;i+=6){
+      const batch=await Promise.all(entries.slice(i,i+6).map(async f=>{const id=f.name.slice(0,-5);const cached=bySha.get(f.sha);if(cached?.id===id)return cached;const data=await request(path(id)+query);return validate(JSON.parse(decode(data)),id)}));
+      for(const c of batch)if(c.type==='episode'&&!isAiDraftedEpisode(c))assertAnnotationSyntax(c.manuscript);
+      for(const [story,n] of storyTotals(batch))totals.set(story,(totals.get(story)||0)+n);
     }
     if(e===epoch)dailyBaseline=totals;
   }catch(err){if(e===epoch)dailyError=true}
-  finally{if(e===epoch){dailyLoading=false;if(localMidnight().toISOString()!==day){ensureDaily(true)}else{updateStoryProgress(effectiveCards());scheduleDaily()}}}
+  finally{if(e===epoch){dailyLoading=false;if(bufferDayKey()!==day){ensureDaily(true)}else{updateStoryProgress(effectiveCards());scheduleDaily()}}}
 }
 const storyProgress=document.createElement('section');
 storyProgress.id='storyManuscriptProgress';
@@ -515,6 +523,7 @@ storyProgress.style.margin='12px 0';
 $('story-graph-ui').after(storyProgress);
 const storyProgressHome=document.createComment('original manuscript progress position');storyProgress.before(storyProgressHome);
 function updateStoryProgress(all){
+  const now=new Date(),day=bufferDayKey(now);
   const totals=storyTotals(all);
   const invalidStories=new Set(all.filter(c=>c.type==='episode'&&!isAiDraftedEpisode(c)&&parseManuscriptAnnotations(c.manuscript).error).map(c=>c.story.trim()||'Unassigned'));
   for(const story of dailyBaseline?.keys()||[])if(!totals.has(story))totals.set(story,0);
@@ -535,12 +544,12 @@ function updateStoryProgress(all){
     bar.setAttribute('aria-valuetext',detail.textContent);
     label.append(name,detail);row.append(label,bar);
     const dailyLabel=document.createElement('div');dailyLabel.style.display='flex';dailyLabel.style.justifyContent='space-between';dailyLabel.style.flexWrap='wrap';dailyLabel.style.gap='4px';dailyLabel.style.marginTop='5px';dailyLabel.style.fontSize='0.9em';
-    const dailyName=document.createElement('span');dailyName.textContent='Writing Buffer';
+    const dailyName=document.createElement('span');dailyName.textContent='Writing Buffer';dailyName.title='Daily target resets at midnight Pacific time (America/Los_Angeles).';
     const dailyDetail=document.createElement('span');dailyLabel.append(dailyName,dailyDetail);row.append(dailyLabel);
-    if(invalidStories.has(story)){dailyDetail.textContent='Repair malformed annotations for an accurate Writing Buffer.';}else if(dailyBaseline!==null&&dailyDay===localMidnight().toISOString()){
-      const delta=writingBuffer(total,dailyBaseline.get(story)||0,localMidnight());
+    if(invalidStories.has(story)){dailyDetail.textContent='Repair malformed annotations for an accurate Writing Buffer.';}else if(dailyBaseline!==null&&dailyDay===day){
+      const delta=writingBuffer(total,dailyBaseline.get(story)||0,now);
       renderWritingBuffer(story,delta,dailyDetail,row);
-    }else{dailyDetail.textContent=dailyError?'Unavailable — refresh to retry':'Loading writing buffer baseline…'}
+    }else{dailyDetail.textContent=dailyError?'Baseline unavailable — refresh to retry':'Loading writing buffer baseline…'}
     storyProgress.append(row);
   }
 }
